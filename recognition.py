@@ -1,5 +1,24 @@
 """
-recognition.py - v16.25 (یک فایل کامل، جای recognition.py قبلی؛ bot.py بدون تغییر کار می‌کنه)
+recognition.py - v16.29 (یک فایل کامل، جای recognition.py قبلی؛ bot.py بدون تغییر کار می‌کنه)
+
+تغییرهای v16.29 نسبت به v16.28 (جستجوی متن ترانه):
+  - جستجوی وب مثل گوگل: متن (حتی با غلط املایی) تو Bing/DuckDuckGo (یا Google CSE / Brave اگه کلیدشون رو بذاری) زده می‌شه؛
+    اگه عنوان+خلاصه‌ی نتیجه با متن می‌خونه (WEB_STRONG_RATIO=0.65) همون لحظه جواب داده می‌شه (به‌جای ~۱۵ ثانیه جستجوی یوتیوب)
+    و لینک ویدیو هم همراهشه (دانلود بدون جستجو). خاموش: WEB_SEARCH=0.  کلید اختیاری: GOOGLE_CSE_KEY + GOOGLE_CSE_CX یا BRAVE_API_KEY
+  - کلمه‌های بی‌اطلاعات (لالا، نانا، آه...) قبل از جستجو حذف می‌شن (قبلاً «لالا» جستجو رو به لالایی می‌برد)
+  - اگه وب سه بار پشت‌سرهم جواب نداد، ۵ دقیقه خاموش می‌شه (مسدود/بدون شبکه) و جستجوی قبلی ادامه پیدا می‌کنه
+
+تغییرهای v16.28 نسبت به v16.27 (فقط دانلود؛ تشخیص و ترانه دست‌نخورده):
+  - DL_FORMAT=m4a (اختیاری، پیش‌فرض mp3): بدون تبدیل، فقط کاور/تگ؛ تبدیل ۱۰–۱۳ ثانیه‌ای تو لاگ‌های تو → زیر ۱ ثانیه. فایل .m4a می‌شه
+  - تبدیل mp3 با DL_MP3_LEVEL=7 (~۲۰٪ سریع‌تر؛ تفاوت کیفیت تو ۱۹۲k ناچیزه)
+
+تغییرهای v16.27 نسبت به v16.26:
+  - فقط حدس ترانه‌ای داریم و ACR/Shazam/دیتابیس هیچ‌کدوم چیزی نشناختن (معمولاً کاور/ریمیکس): آخرین راه به‌جای ۱۲ فقط
+    LAST_RESORT_BUDGET_GUESS=5 ثانیه (نسخه‌های سرعت/پیچ برای کاور فایده‌ای نداره)
+
+تغییرهای v16.26 نسبت به v16.25:
+  - تطبیق ترانه‌ای تأییدشده (>= 8 کلمه، وزن >= LYRICS_FAST_W=0.8) بدون رقیب: همون لحظه جواب داده می‌شه و منتظر Shazam/ACR نمی‌مونه
+  - آهنگ غیرفارسی (ترکی/انگلیسی/...): نسخه‌ی تشخیص خودکار اول جستجو می‌شه (قبلاً فقط انگلیسی)
 
 تغییرهای v16.25 نسبت به v16.24 (متن ترانه دست‌نخورده):
   - ملودی: امتیاز خیلی قوی (وزن >= HUM_SOLO_W=0.66) بدون رقیب = قبول فوری؛ امتیاز نسبتاً قوی (>= HUM_SOLO_MIN=0.55) = آخر کار
@@ -79,6 +98,7 @@ import base64
 import difflib
 import hashlib
 import hmac
+import html as _htmlmod
 import inspect
 import logging
 import os
@@ -93,6 +113,7 @@ import time
 import unicodedata
 import uuid
 from concurrent.futures import ThreadPoolExecutor, Future, wait, FIRST_COMPLETED
+from urllib.parse import urlparse, parse_qs, unquote
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -147,6 +168,14 @@ LYR_GUESS_HITS = int(_f("LYR_GUESS_HITS", 2))
 LYR_GUESS_W = _f("LYR_GUESS_W", 0.55)
 LYR_SEARCH_W = _f("LYR_SEARCH_W", 0.5)
 AUDIO_SEARCH_GUESS = os.environ.get("AUDIO_SEARCH_GUESS", "0") == "1"   # صدا: نتیجه‌ی جستجوی تأییدنشده هم به‌عنوان جواب؟ (پیش‌فرض نه: برای پیانو/بی‌کلام آهنگ بی‌ربط می‌داد)
+WEB_SEARCH = os.environ.get("WEB_SEARCH", "1") == "1"      # جستجوی وب (مثل گوگل) برای متن ترانه؛ WEB_SEARCH=0 خاموش
+WEB_TIMEOUT = _f("WEB_TIMEOUT", 6)
+WEB_STRONG_RATIO = _f("WEB_STRONG_RATIO", 0.65)     # سهم کلمه‌های متن که تو عنوان+خلاصه‌ی نتیجه هست (قطعی)
+WEB_STRONG_HITS = int(_f("WEB_STRONG_HITS", 4))
+WEB_WEAK_RATIO = _f("WEB_WEAK_RATIO", 0.45)         # حدس ضعیف
+GOOGLE_CSE_KEY = os.environ.get("GOOGLE_CSE_KEY", "").strip()   # اختیاری: Google Programmable Search (رسمی)
+GOOGLE_CSE_CX = os.environ.get("GOOGLE_CSE_CX", "").strip()
+BRAVE_API_KEY = os.environ.get("BRAVE_API_KEY", "").strip()     # اختیاری: Brave Search API
 LYRICS_SEARCH_GUESS = os.environ.get("LYRICS_SEARCH_GUESS", "1") == "1"   # تطبیق ترانه‌ای نبود: نتیجه‌های بالای جستجو (مثل بات اصلی) به‌عنوان حدس/لیست «شاید»
 GROQ_FALLBACK_LOCAL = os.environ.get("GROQ_FALLBACK_LOCAL", "0") == "1"   # اگه Groq جواب داد ولی متن خالی بود، Whisper محلی هم امتحان بشه؟
 SHAZAM_THREADS = max(1, int(_f("SHAZAM_THREADS", 3)))
@@ -154,6 +183,7 @@ LAST_RESORT = os.environ.get("LAST_RESORT", "1") == "1"
 LAST_RESORT_PIECES = max(1, int(_f("LAST_RESORT_PIECES", 2)))
 VAR_WORKERS = max(1, int(_f("VAR_WORKERS", 2)))          # روی ۲ هسته بیشتر از ۲ ffmpeg همزمان Shazam رو گرسنه می‌کنه
 LAST_RESORT_BUDGET = _f("LAST_RESORT_BUDGET", 12)
+LAST_RESORT_BUDGET_GUESS = _f("LAST_RESORT_BUDGET_GUESS", 5)   # فقط حدس ترانه‌ای داریم و هیچ موتور آنلاینی چیزی نشناخته (کاور/ریمیکس): آخرین راه کوتاه‌تر
 ACR_TIMEOUT = 15
 SHAZAM_TIMEOUT = _f("SHAZAM_TIMEOUT", 8)          # هر تلاش؛ اتصال گیرکرده رها و دوباره امتحان می‌شه
 SHAZAM_TRIES = max(1, int(_f("SHAZAM_TRIES", 2)))
@@ -171,11 +201,13 @@ MAX_PIECES = 3
 MULTI_FAST_W = _f("MULTI_FAST_W", 1.0)      # دو نوع شاهد مستقل (مثلاً ملودی + ترانه) هم‌نظر شدن و وزن >= این: بدون صبر قبول
 PREFETCH = os.environ.get("PREFETCH", "1") == "1"   # دانلود از همون لحظه‌ای که آهنگ محتمل شد شروع می‌شه
 PREFETCH_W = _f("PREFETCH_W", 0.6)
+LYRICS_FAST_W = _f("LYRICS_FAST_W", 0.8)    # تطبیق ترانه‌ای تأییدشده (>= 8 کلمه) بدون رقیب: بدون صبر برای Shazam/ACR قبول (0 = خاموش)
 
 _POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="rec")
 _WPOOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="whisper")
 _VPOOL = ThreadPoolExecutor(max_workers=VAR_WORKERS, thread_name_prefix="variant")
 _GPOOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="groq")
+_WEBPOOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="web")
 _SESS = requests.Session()
 _SESS.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=12))
 _cfg = {"load": None, "local": None, "words": None, "local_excl": False}
@@ -203,7 +235,7 @@ def init(load_accounts, local_fn=None, words_fn=None):
     if words_fn and WHISPER_MODEL and WHISPER_PRELOAD:
         threading.Thread(target=_get_whisper, daemon=True, name="whisper-load").start()
     threading.Thread(target=_sh_warm, daemon=True, name="shazam-warm").start()
-    log.info("recognition v16.25: local=%s lyrics=%s whisper=%s",
+    log.info("recognition v16.29: local=%s lyrics=%s whisper=%s",
              bool(local_fn), bool(words_fn), ("groq+" if GROQ_KEY else "") + (WHISPER_MODEL or "off"))
 
 
@@ -688,8 +720,8 @@ def _groq_candidates(path, lang=None):
         a, b = outs
         if fold(a["text"]) == fold(b["text"]):
             outs = [a]
-        elif b["det"] == "english" and _fa_ratio(b["text"]) < 0.3:
-            outs = [b, a]          # آهنگ انگلیسی واقعی: نسخه‌ی خودکار اول
+        elif b["det"] not in ("persian", "farsi", "") and _fa_ratio(b["text"]) < 0.3:
+            outs = [b, a]          # آهنگ غیرفارسی (انگلیسی/ترکی/...): نسخه‌ی خودکار اول (نسخه‌ی فارسی‌اجباری برای این آهنگ آشغاله)
     final = []
     for o in outs:
         det = "fa" if (o["lang"] == "fa" and _fa_ratio(o["text"]) >= 0.6) else None
@@ -773,7 +805,11 @@ def _usable_words(text):
 
 def _word_tries(ws):
     """کل کلمات و دو نیمه (پنجره‌بندی رو خود find_song_by_words بات انجام می‌ده)."""
-    tries = [ws]
+    tries = []
+    c = _clean_words(ws)
+    if c != list(ws) and len(c) >= 4:
+        tries.append(c)            # بدون «لالا/نانا/آه...»: اون‌ها جستجو رو به لالایی و آهنگ‌های بی‌ربط می‌کشن
+    tries.append(ws)
     if len(ws) >= 10:
         h = len(ws) // 2
         tries += [ws[:h], ws[h:]]
@@ -890,7 +926,7 @@ def _lyrics_vote(paths, stop=None, partial=None):
                     w = min(w, 0.78)       # متن پاس دوم (بدون VAD) کمی کم‌اطمینان‌تره
                 return [{"src": "lyrics", "title": song["title"], "artist": song.get("artist") or "",
                          "w": w, "dur": None, "link": song.get("link"),
-                         "yt": None, "path": p, "idx": i}], True
+                         "yt": song.get("yt"), "path": p, "idx": i}], True
     # هیچ تکه‌ای تنهایی جواب نداد: کلمه‌های همه‌ی تکه‌ها با هم (کلمه‌ی بیشتر = تطبیق قوی‌تر با ترانه)
     if len(all_ws) >= 10 and not (stop is not None and stop.is_set()):
         log.info("lyrics: trying all %d words of the pieces together", len(all_ws))
@@ -905,7 +941,7 @@ def _lyrics_vote(paths, stop=None, partial=None):
         elif song:
             return [{"src": "lyrics", "title": song["title"], "artist": song.get("artist") or "",
                      "w": 0.85, "dur": None, "link": song.get("link"),
-                     "yt": None, "path": paths[0], "idx": 0}], True
+                     "yt": song.get("yt"), "path": paths[0], "idx": 0}], True
     if guess is not None:
         # وزن کم: تنهایی قبول نمی‌شه؛ فقط اگه چیز بهتری پیدا نشد، آخر کار به‌عنوان حدس داده می‌شه
         return _guess_items(*guess), True
@@ -940,6 +976,242 @@ def _junk_candidate(artist, title) -> bool:
 def _cand_key(artist, title) -> str:
     """کلید یکتا برای کاندیدا: عنوان + خواننده (دو آهنگ هم‌اسم با دو خواننده‌ی مختلف یکی حساب نشن)"""
     return title_key(title) + "|" + re.sub(r"[\W_]+", "", fold(first_artist(artist)))
+
+
+# ======================================================================================
+# جستجوی وب مثل گوگل: متن (حتی با غلط املایی) تو یه موتور جستجو زده می‌شه، عنوان/خلاصه‌ی نتیجه‌ها با متن مقایسه می‌شه
+# و اسم آهنگ از عنوان صفحه درمیاد. اولویت: Google CSE > Brave (اگه کلید داری) > Bing > DuckDuckGo (بدون کلید).
+# ======================================================================================
+_FILLERS = {"لالا", "لال", "لا", "نانا", "نا", "آه", "اه", "ای", "اوه", "اوو", "هی", "ها",
+            "la", "na", "oh", "ooh", "ah", "uh", "yeah", "hey", "nah", "lala", "nana"}
+_WEB = {"fails": 0, "until": 0.0, "cache": {}}
+_WEB_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                              "Chrome/124.0 Safari/537.36", "Accept-Language": "fa,en;q=0.8"}
+
+
+def _clean_words(ws):
+    """کلمه‌های بی‌اطلاعات (لالا، نانا، آه...) حذف می‌شن؛ اگه بیشتر از نصف کلمه‌ها برن، متن اصلی می‌مونه."""
+    c = [w for w in ws if fold(w) not in _FILLERS]
+    return c if len(c) >= max(4, len(ws) // 2) else list(ws)
+
+
+def _html_text(s):
+    s = re.sub(r"<[^>]+>", " ", s or "")
+    return re.sub(r"\s+", " ", _htmlmod.unescape(s)).strip()
+
+
+def _parse_bing(page):
+    out = []
+    for blk in re.findall(r'<li[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>(.*?)</li>', page, re.S):
+        m = re.search(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
+        if not m:
+            continue
+        sn = re.search(r"<p[^>]*>(.*?)</p>", blk, re.S) or re.search(r'<div class="b_caption"[^>]*>(.*?)</div>', blk, re.S)
+        out.append({"title": _html_text(m.group(2)), "snippet": _html_text(sn.group(1)) if sn else "",
+                    "url": _htmlmod.unescape(m.group(1))})
+    return out
+
+
+def _parse_ddg(page):
+    out = []
+    for blk in re.split(r'<div[^>]+class="[^"]*\bresult\b[^"]*"', page)[1:]:
+        m = re.search(r'<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
+        if not m:
+            continue
+        href = _htmlmod.unescape(m.group(1))
+        if "uddg=" in href:
+            q = parse_qs(urlparse(href if href.startswith("http") else "https:" + href).query)
+            href = unquote((q.get("uddg") or [href])[0])
+        sn = re.search(r'class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div|td)>', blk, re.S)
+        out.append({"title": _html_text(m.group(2)), "snippet": _html_text(sn.group(1)) if sn else "", "url": href})
+    return out
+
+
+def _web_search_google(q, n):
+    r = _SESS.get("https://www.googleapis.com/customsearch/v1", timeout=WEB_TIMEOUT,
+                  params={"key": GOOGLE_CSE_KEY, "cx": GOOGLE_CSE_CX, "q": q, "num": min(n, 10), "hl": "fa"})
+    if r.status_code != 200:
+        log.info("web search (google api) HTTP %s: %s", r.status_code, r.text[:120].replace("\n", " "))
+        return None
+    return [{"title": it.get("title", ""), "snippet": it.get("snippet", ""), "url": it.get("link", "")}
+            for it in (r.json().get("items") or [])]
+
+
+def _web_search_brave(q, n):
+    r = _SESS.get("https://api.search.brave.com/res/v1/web/search", timeout=WEB_TIMEOUT, params={"q": q, "count": n},
+                  headers={"X-Subscription-Token": BRAVE_API_KEY, "Accept": "application/json"})
+    if r.status_code != 200:
+        log.info("web search (brave api) HTTP %s: %s", r.status_code, r.text[:120].replace("\n", " "))
+        return None
+    return [{"title": _html_text(it.get("title", "")), "snippet": _html_text(it.get("description", "")),
+             "url": it.get("url", "")} for it in ((r.json().get("web") or {}).get("results") or [])]
+
+
+def _web_search_bing(q, n):
+    r = _SESS.get("https://www.bing.com/search", params={"q": q, "count": n}, headers=_WEB_HEADERS, timeout=WEB_TIMEOUT)
+    if r.status_code != 200:
+        log.info("web search (bing) HTTP %s", r.status_code)
+        return None
+    return _parse_bing(r.text)
+
+
+def _web_search_ddg(q, n):
+    r = _SESS.get("https://html.duckduckgo.com/html/", params={"q": q}, headers=_WEB_HEADERS, timeout=WEB_TIMEOUT)
+    if r.status_code != 200:
+        log.info("web search (duckduckgo) HTTP %s", r.status_code)
+        return None
+    return _parse_ddg(r.text)
+
+
+def _web_search(q, n=8):
+    """-> [{"title","snippet","url"}] یا None اگه هیچ موتوری جواب نداد (۱۰ دقیقه کش)"""
+    hit = _WEB["cache"].get(q)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    providers = []
+    if GOOGLE_CSE_KEY and GOOGLE_CSE_CX:
+        providers.append(("google", _web_search_google))
+    if BRAVE_API_KEY:
+        providers.append(("brave", _web_search_brave))
+    providers += [("bing", _web_search_bing), ("duckduckgo", _web_search_ddg)]
+    for name, fn in providers:
+        try:
+            res = fn(q, n)
+        except Exception as e:
+            log.info("web search (%s) failed: %s", name, str(e)[:100])
+            continue
+        if res:
+            if len(_WEB["cache"]) > 200:
+                _WEB["cache"].clear()
+            _WEB["cache"][q] = (time.time(), res)
+            log.info("web search (%s): %d results for %r", name, len(res), q[:50])
+            return res
+        log.info("web search (%s): no parsable results", name)
+    return None
+
+
+def _web_queries(ws):
+    clean = _clean_words(ws)[:8]
+    suffix = "متن آهنگ" if _fa_ratio(" ".join(ws)) >= 0.5 else "lyrics"
+    out = []
+    for q in (" ".join(ws[:12]), " ".join(clean) + " " + suffix, " ".join(clean[:6])):
+        q = q.strip()
+        if q and q not in out:
+            out.append(q)
+    return out[:3]
+
+
+_WEB_PREFIX = re.compile(r"^(?:\s*(?:دانلود|متن|ترانه|آهنگ|اهنگ|موزیک|جدید|ویدیو|کلیپ|ترجمه|و|lyrics?|download|mp3|new|"
+                         r"official)(?=[\s:|\-–—]|$)[\s:|\-–—]*)+", re.I)
+
+
+def _web_title_song(mod, title, ws):
+    """عنوان صفحه («دانلود آهنگ X از Y - سایت») -> {"title","artist","text"} یا None"""
+    t = _html_text(title)
+    t = re.sub(r"\s*[|•·]\s*[^|•·]+$", "", t)
+    t = re.sub(r"\s+[-–—]\s+[\w.\-]*\.(?:ir|com|net|org|co|me|tv|info)\b.*$", "", t, flags=re.I)
+    t = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", t)
+    t = re.sub(r"\s+", " ", t)
+    t = _WEB_PREFIX.sub("", t).strip(" -–—|:")
+    if not t:
+        return None
+    m = re.split(r"\s+از\s+", t, maxsplit=1)
+    if len(m) == 2 and m[0].strip() and m[1].strip():
+        return {"title": m[0].strip(), "artist": re.split(r"\s+[-–—|]\s+", m[1].strip())[0].strip(), "text": t}
+    parts = [x.strip() for x in re.split(r"\s+[-–—]\s+", t) if x.strip()]
+    if len(parts) == 2:
+        r0, r1 = mod._fuzzy_overlap(ws, parts[0])[0], mod._fuzzy_overlap(ws, parts[1])[0]
+        ti, ar = (parts[0], parts[1]) if r0 >= r1 else (parts[1], parts[0])
+        return {"title": ti, "artist": ar, "text": t}
+    return {"title": t, "artist": "", "text": t}
+
+
+def _web_resolve(mod, text):
+    """اسم صفحه رو تو یوتیوب می‌زنه: اسم لاتین «خواننده - آهنگ» (هم‌شکل بقیه‌ی بات) + لینک ویدیو (دانلود بدون جستجو)"""
+    try:
+        items = mod.yt_search(text, 5) or []
+    except Exception:
+        return None
+    tw = re.findall(r"\w+", fold(text))
+    for it in items[:4]:
+        vid, ttl = it.get("id"), it.get("title")
+        if not vid or not ttl:
+            continue
+        a, t = mod._parse_yt_title(ttl, it.get("channel") or it.get("uploader") or "")
+        if not a or not t or _junk_candidate(a, t):
+            continue
+        if tw and mod._fuzzy_overlap(tw, ttl)[0] < 0.5:
+            continue
+        return {"artist": a, "title": t, "yt": f"https://www.youtube.com/watch?v={vid}"}
+    return None
+
+
+def _web_find(mod, words):
+    """-> {"strong": bool, "cands": [{"title","artist","yt","ratio","hits","url"}]} یا None"""
+    if not WEB_SEARCH or time.time() < _WEB["until"]:
+        return None
+    ws = [w for w in words if len(w) > 1]
+    if len(ws) < 3:
+        return None
+    t0 = time.time()
+    futs = [_WEBPOOL.submit(_web_search, q) for q in _web_queries(ws)]
+    results, got = [], False
+    for f in futs:
+        try:
+            res = f.result(timeout=WEB_TIMEOUT + 3)
+        except Exception:
+            res = None
+        if res is not None:
+            got = True
+            results += res
+    with _LOCK:
+        if got:
+            _WEB["fails"] = 0
+        else:
+            _WEB["fails"] += 1
+            if _WEB["fails"] >= 3:
+                _WEB["until"], _WEB["fails"] = time.time() + 300, 0
+                log.warning("web search disabled for 5 min (blocked / no network?)")
+    if not results:
+        return None
+    seen, cands = set(), []
+    for r in results:
+        key = r.get("url") or r.get("title")
+        if key in seen:
+            continue
+        seen.add(key)
+        ratio, hits = mod._fuzzy_overlap(ws, (r.get("title", "") + " " + r.get("snippet", "")))
+        if ratio < WEB_WEAK_RATIO or hits < 3:
+            continue
+        s = _web_title_song(mod, r.get("title", ""), ws)
+        if not s or not title_key(s["title"]) or _junk_candidate(s["artist"], s["title"]):
+            continue
+        s.update(ratio=ratio, hits=hits, url=r.get("url"), yt=None)
+        cands.append(s)
+    cands.sort(key=lambda c: (c["ratio"], c["hits"]), reverse=True)
+    uniq, keys = [], set()
+    for c in cands:
+        k = title_key(c["title"])
+        if k not in keys:
+            keys.add(k)
+            uniq.append(c)
+    uniq = uniq[:4]
+    if not uniq:
+        log.info("web search: %d results, none matches the words", len(results))
+        return None
+    rf = {i: _WEBPOOL.submit(_web_resolve, mod, c["text"]) for i, c in enumerate(uniq[:3])}
+    for i, f in rf.items():
+        try:
+            r = f.result(timeout=8)
+        except Exception:
+            r = None
+        if r:
+            uniq[i].update(title=r["title"], artist=r["artist"], yt=r["yt"])
+    best = uniq[0]
+    strong = best["ratio"] >= WEB_STRONG_RATIO and best["hits"] >= WEB_STRONG_HITS
+    log.info("web search (%.1fs): best '%s - %s' overlap=%.2f hits=%d -> %s", time.time() - t0, best["artist"],
+             best["title"], best["ratio"], best["hits"], "STRONG" if strong else "weak")
+    return {"strong": strong, "cands": uniq}
 
 
 def _confident(mod, c) -> bool:
@@ -1027,8 +1299,23 @@ def _rank_by_words(mod, words, early=True, raw=None):
 
 async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
     words = re.findall(r"\w+", mod.fold(text))
+    qwords = _clean_words(words)           # «لالا/نانا/آه» جستجو رو منحرف می‌کنن
     raw = []
-    ranked = await asyncio.to_thread(_rank_by_words, mod, words, True, raw)
+    web_task = asyncio.create_task(asyncio.to_thread(_web_find, mod, words)) if WEB_SEARCH else None
+    rank_task = asyncio.create_task(asyncio.to_thread(_rank_by_words, mod, qwords, True, raw))
+    web = None
+    if web_task is not None:
+        try:
+            web = await web_task
+        except Exception:
+            log.exception("web search failed")
+    if web and web["strong"]:              # مثل گوگل: نتیجه‌ی وب قطعیه، منتظر جستجوی کند یوتیوب نمی‌مونیم
+        b0 = web["cands"][0]
+        rank_task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        await mod.send_result(msg, {"title": b0["title"], "artist": b0["artist"], "link": None, "yt": b0.get("yt")},
+                              lang, "x", wrong=False)
+        return True
+    ranked = await rank_task
     if ranked:
         best = ranked[0]
         log.info("text search: best %s - %s | overlap=%.2f hits=%d | %d candidates", best["artist"], best["title"],
@@ -1037,13 +1324,17 @@ async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
             song = {"title": best["title"], "artist": best["artist"], "link": None}
             await mod.send_result(msg, song, lang, "x", wrong=False)
             return True
-    # قطعی نیست: فقط برای متن بلند، لیست «شاید» نشون بده (جستجوی اسم آهنگ مختل نشه).
-    # اول کاندیدهای تأییدشده‌ی نسبی، بعد نتیجه‌های بالای جستجو (مثل بات اصلی)
-    good = [c for c in ranked if c["ratio"] >= 0.3 and c["hits"] >= 3][:8]
-    cands = [{"title": c["title"], "artist": c["artist"], "dur": None, "link": None, "yt": None, "cover": None}
-             for c in good]
+    # قطعی نیست: لیست «شاید» (فقط برای متن بلند). اول نتیجه‌های وب، بعد کاندیدهای تأییدشده، بعد نتیجه‌های جستجوی یوتیوب
+    cands = [{"title": c["title"], "artist": c["artist"], "dur": None, "link": None, "yt": c.get("yt"), "cover": None}
+             for c in ((web or {}).get("cands") or [])]
+    seen_c = {_cand_key(c["artist"], c["title"]) for c in cands}
+    for c in [c for c in ranked if c["ratio"] >= 0.3 and c["hits"] >= 3][:8]:
+        k = _cand_key(c["artist"], c["title"])
+        if k not in seen_c:
+            seen_c.add(k)
+            cands.append({"title": c["title"], "artist": c["artist"], "dur": None, "link": None, "yt": None,
+                          "cover": None})
     if LYRICS_SEARCH_GUESS:
-        seen_c = {_cand_key(c["artist"], c["title"]) for c in cands}
         for r in raw:
             if len(cands) >= 8:
                 break
@@ -1052,6 +1343,7 @@ async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
                 seen_c.add(k)
                 cands.append({"title": r["title"], "artist": r["artist"], "dur": None, "link": None,
                               "yt": None, "cover": None})
+    cands = cands[:8]
     if len(words) < 7 or not cands:
         return False
     sid = uuid.uuid4().hex[:10]
@@ -1077,6 +1369,11 @@ def _install_text_search(words_fn):
 
         def find_v2(words):
             raw = []
+            web = _web_find(mod, words) if WEB_SEARCH else None
+            if web and web["strong"]:      # مثل گوگل: متن تو وب پیدا شد؛ جستجوی کند یوتیوب لازم نیست
+                b0 = web["cands"][0]
+                log.info("lyrics search: web match: %s - %s", b0["artist"], b0["title"])
+                return {"title": b0["title"], "artist": b0["artist"], "link": None, "yt": b0.get("yt")}
             ranked = _rank_by_words(mod, words, True, raw)
             if ranked:
                 b = ranked[0]
@@ -1089,6 +1386,11 @@ def _install_text_search(words_fn):
                               if c["ratio"] >= 0.3 and c["hits"] >= 2]
                     return {"title": b["title"], "artist": b["artist"], "link": None,
                             "loose": True, "ratio": b["ratio"], "others": others}
+            if LYRICS_GUESS and web and web["cands"] and len(words) >= 5:
+                b0 = web["cands"][0]
+                return {"title": b0["title"], "artist": b0["artist"], "link": None, "yt": b0.get("yt"),
+                        "loose": True, "ratio": b0["ratio"],
+                        "others": [{"title": c["title"], "artist": c["artist"]} for c in web["cands"][1:4]]}
             if LYRICS_GUESS and LYRICS_SEARCH_GUESS and raw and len(words) >= 5:
                 log.info("lyrics search: no verified match, using the top search results as a guess: %s",
                          [r["title"] for r in raw[:3]])
@@ -1444,6 +1746,10 @@ def _ask_engines(paths, rejected, items, stop):
                 log.info("fast accept (independent evidence agrees: %s): %s", "+".join(sorted(groups[0]["srcs"])),
                          groups[0]["items"][0]["title"])
                 return _to_song(groups)
+            if (LYRICS_FAST_W > 0 and groups and "lyrics" in groups[0]["srcs"]
+                    and groups[0]["w"] >= LYRICS_FAST_W and groups[0]["w"] - second >= 0.3):
+                log.info("fast accept (lyrics match, no rival): %s", groups[0]["items"][0]["title"])
+                return _to_song(groups)
             if len(groups) >= 2 and not online_pending() and st["launched"] >= min(2, len(pieces)):
                 # دو موتور آنلاین (ACR و Shazam) هر دو جواب قوی دادن ولی اسم‌ها فرق داره (مثلاً فارسی/لاتین).
                 # صبر برای ترانه یا آخرین راه فایده‌ای نداره: همین حالا قبول می‌شه.
@@ -1505,7 +1811,12 @@ def _ask_engines(paths, rejected, items, stop):
             vfuts = {_VPOOL.submit(_try_variant, p, k, rejected): ("variant", p, j) for p, j, k in tasks}
             futs.update(vfuts)
             pending = set(vfuts)
-            lr_end = min(deadline, time.time() + LAST_RESORT_BUDGET)
+            guess_only = bool(groups and set(groups[0]["srcs"]) <= {"lyrics"}
+                              and not any(c["src"] in _ONLINE for c in items))
+            lr_end = min(deadline, time.time() + (LAST_RESORT_BUDGET_GUESS if guess_only else LAST_RESORT_BUDGET))
+            if guess_only:
+                log.info("lyrics guess and no fingerprint match (cover/edit?): short last resort (%.0fs)",
+                         LAST_RESORT_BUDGET_GUESS)
             while (pending or (st["lyr"] is not None and not st["lyr_taken"])) and time.time() < lr_end:
                 # نتیجه‌ی ترانه هم همین‌جا برداشته می‌شه: اگه حین آخرین راه تموم شد، دور ریخته نمی‌شه
                 w_set = set(pending)
@@ -1570,6 +1881,8 @@ def _ask_engines(paths, rejected, items, stop):
 DL_DIR = os.environ.get("DL_DIR", os.path.join(tempfile.gettempdir(), "dl"))
 BITRATE = os.environ.get("DL_BITRATE", "192")
 FRAGMENTS = int(os.environ.get("DL_FRAGMENTS", "8"))
+DL_FORMAT = os.environ.get("DL_FORMAT", "mp3").strip().lower()      # m4a: بدون تبدیل (فقط کاور/تگ اضافه می‌شه) = ~۱۰ ثانیه سریع‌تر؛ فایل .m4a می‌شه (تلگرام قبول می‌کنه)
+DL_MP3_LEVEL = int(_f("DL_MP3_LEVEL", 7))                            # سرعت/کیفیت الگوریتم lame (۰ کندترین/بهترین … ۹ سریع‌ترین)؛ ۷ ≈ ۲۰٪ سریع‌تر از پیش‌فرض ۵ تو تست من
 COOKIES = (os.environ.get("YT_COOKIES") or os.environ.get("COOKIES_FILE") or "cookies.txt").strip()   # همون کوکی بات
 os.makedirs(DL_DIR, exist_ok=True)
 
@@ -1737,8 +2050,25 @@ def _tag_mp3(src, cover_bytes, title, artist, out):
         cmd += ["-c:a", "copy", "-id3v2_version", "3",
                 "-metadata", f"title={title}", "-metadata", f"artist={artist}", out]
         return _run_tag(cmd, cover)
-    cmd += ["-c:a", "libmp3lame", "-b:a", f"{BITRATE}k", "-id3v2_version", "3",
-            "-metadata", f"title={title}", "-metadata", f"artist={artist}", out]
+    cmd += ["-c:a", "libmp3lame", "-b:a", f"{BITRATE}k", "-compression_level", str(DL_MP3_LEVEL),
+            "-id3v2_version", "3", "-metadata", f"title={title}", "-metadata", f"artist={artist}", out]
+    _run_tag(cmd, cover)
+
+
+def _tag_m4a(src, cover_bytes, title, artist, out):
+    """فایل AAC (m4a) رو بدون دوباره‌کدگذاری کپی می‌کنه و کاور + تگ اضافه می‌کنه (~۰.۱ ثانیه به‌جای ۱۰ ثانیه)."""
+    cover = None
+    if cover_bytes:
+        cover = out + ".cover.jpg"
+        with open(cover, "wb") as f:
+            f.write(cover_bytes)
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", src]
+    if cover:
+        cmd += ["-i", cover, "-map", "0:a:0", "-map", "1:v:0", "-c:v", "mjpeg", "-q:v", "2",
+                "-disposition:v", "attached_pic"]
+    else:
+        cmd += ["-map", "0:a:0", "-vn"]
+    cmd += ["-c:a", "copy", "-metadata", f"title={title}", "-metadata", f"artist={artist}", out]
     _run_tag(cmd, cover)
 
 
@@ -1808,9 +2138,11 @@ def _job(title, artist, dur, cover_url, yt):
     t0 = time.time()
     key = hashlib.md5(f"{_norm(artist)}|{_norm(title)}".encode()).hexdigest()[:16]
     final = os.path.join(DL_DIR, key + ".mp3")
-    if os.path.exists(final) and os.path.getsize(final) > 50_000:
-        log.info("download cache hit: %s - %s", artist, title)
-        return final                                   # کش: دانلود دوباره لازم نیست
+    for cand in ((key + ".m4a", key + ".mp3") if DL_FORMAT == "m4a" else (key + ".mp3",)):
+        cp = os.path.join(DL_DIR, cand)
+        if os.path.exists(cp) and os.path.getsize(cp) > 50_000:
+            log.info("download cache hit: %s - %s", artist, title)
+            return cp                                  # کش: دانلود دوباره لازم نیست
     cover_f = _DPOOL.submit(find_cover, title, artist, cover_url)     # کاور موازی با جستجو/دانلود
     wv = bool(_DL_VARIANT.search(title))
     urls = [yt] if yt else pick_videos(title, artist, dur, want_variant=wv)
@@ -1840,11 +2172,18 @@ def _job(title, artist, dur, cover_url, yt):
             cover = None
         t_cover_wait = time.time() - t2
         t3 = time.time()
-        tmp = final + ".part.mp3"
-        _tag_mp3(raw, cover, title, artist, tmp)
+        use_m4a = DL_FORMAT == "m4a" and raw.lower().endswith((".m4a", ".mp4", ".aac"))
+        if use_m4a:
+            final = os.path.join(DL_DIR, key + ".m4a")
+            tmp = final + ".part.m4a"
+            _tag_m4a(raw, cover, title, artist, tmp)
+        else:
+            tmp = final + ".part.mp3"
+            _tag_mp3(raw, cover, title, artist, tmp)
         os.replace(tmp, final)
-        log.info("download %s - %s: search %.1fs | fetch %.1fs | cover wait %.1fs | tag %.1fs | total %.1fs",
-                 artist, title, t_search, t_fetch, t_cover_wait, time.time() - t3, time.time() - t0)
+        log.info("download %s - %s: search %.1fs | fetch %.1fs | cover wait %.1fs | tag %.1fs (%s) | total %.1fs",
+                 artist, title, t_search, t_fetch, t_cover_wait, time.time() - t3,
+                 "m4a remux" if use_m4a else "mp3 encode", time.time() - t0)
     finally:
         try:
             os.remove(raw)
