@@ -1,97 +1,36 @@
 """
-recognition.py - v16.29 (یک فایل کامل، جای recognition.py قبلی؛ bot.py بدون تغییر کار می‌کنه)
+recognition.py - v17.1 (یک فایل کامل، جای recognition.py قبلی؛ bot.py بدون تغییر کار می‌کنه)
 
-تغییرهای v16.29 نسبت به v16.28 (جستجوی متن ترانه):
-  - جستجوی وب مثل گوگل: متن (حتی با غلط املایی) تو Bing/DuckDuckGo (یا Google CSE / Brave اگه کلیدشون رو بذاری) زده می‌شه؛
-    اگه عنوان+خلاصه‌ی نتیجه با متن می‌خونه (WEB_STRONG_RATIO=0.65) همون لحظه جواب داده می‌شه (به‌جای ~۱۵ ثانیه جستجوی یوتیوب)
-    و لینک ویدیو هم همراهشه (دانلود بدون جستجو). خاموش: WEB_SEARCH=0.  کلید اختیاری: GOOGLE_CSE_KEY + GOOGLE_CSE_CX یا BRAVE_API_KEY
-  - کلمه‌های بی‌اطلاعات (لالا، نانا، آه...) قبل از جستجو حذف می‌شن (قبلاً «لالا» جستجو رو به لالایی می‌برد)
-  - اگه وب سه بار پشت‌سرهم جواب نداد، ۵ دقیقه خاموش می‌شه (مسدود/بدون شبکه) و جستجوی قبلی ادامه پیدا می‌کنه
+تغییرهای v17.1 نسبت به v17.0 (بدون تغییر تو bot.py: خود فایل، توابع bot.py رو موقع init اصلاح می‌کنه):
+  - تکه‌ی طولانی برای متن ترانه: علاوه بر ۳ تکه‌ی ۱۵ ثانیه‌ای، یه تکه‌ی پیوسته تا LONG_PIECE_SEC=60 ثانیه (فایل {sid}_L.mp3)
+    فقط به Groq/Whisper داده می‌شه (نه به Shazam/ACR/دیتابیس): متن بلندتر و پیوسته، جمله از وسط بریده نمی‌شه
+  - تطبیق آوایی فارسی (ح=ه، ز/ص/ث/ض/ظ/ذ=س، ط=ت، غ=ق ...) تو مقایسه‌ی متن شنیده‌شده با ترانه: «زحمه» ~ «سهم»، «باز» ~ «بس»
+  - فیلتر آواز Groq نرم‌تر (آواز با موزیک no_speech_prob بالا می‌گیره و قبلاً جمله‌ها دور ریخته می‌شد)
+  - نسخه‌ی «فقط صدای خواننده» برای دو تکه‌ی اول، AUDIO_SEARCH_GUESS پیش‌فرض ۱
 
-تغییرهای v16.28 نسبت به v16.27 (فقط دانلود؛ تشخیص و ترانه دست‌نخورده):
-  - DL_FORMAT=m4a (اختیاری، پیش‌فرض mp3): بدون تبدیل، فقط کاور/تگ؛ تبدیل ۱۰–۱۳ ثانیه‌ای تو لاگ‌های تو → زیر ۱ ثانیه. فایل .m4a می‌شه
-  - تبدیل mp3 با DL_MP3_LEVEL=7 (~۲۰٪ سریع‌تر؛ تفاوت کیفیت تو ۱۹۲k ناچیزه)
+تغییرهای v17.0 نسبت به v16.29  (هدف: سخت‌گیری کمتر، ملودی و ترانه‌ی دقیق‌تر، کاور مطمئن):
+  - سخت‌گیری کم: آستانه‌ها پایین اومد (GUESS_MIN_W=0.5, LYRICS_FAST_W=0.6, ...). اگه هیچ نتیجه‌ی قطعی نبود، بهترین
+    کاندیدا (از هر منبع: ترانه/ملودی/Shazam/ACR/دیتابیس) همیشه به‌عنوان حدس (guess=True) برمی‌گرده، نه «پیدا نشد».
+    تنظیم کف: ANY_GUESS_W=0.2 (۰ = هرچی باشه)
+  - باگ «ترانه درسته ولی خواننده‌ی دیگه»: وقتی عنوان یکی باشه و یکی از منبع‌ها ترانه/ملودی باشه، خواننده نادیده گرفته
+    می‌شه و دو نتیجه یک آهنگ حساب می‌شن (قبلاً به‌خاطر فرق اسم خواننده جدا می‌شدن و رای‌ها تقسیم می‌شد)
+  - ملودی: HUM_MIN=0.2، سقف وزن بالاتر، ملودی قوی تنها قبول (HUM_SOLO_W=0.5)
+  - Whisper: beam پیش‌فرض ۲، initial_prompt فارسی برای مدل محلی، ۳ تکه، صبر بیشتر (WHISPER_WAIT=60)؛
+    وزن ترانه‌ی تأییدشده بالاتر. مدل دقیق‌تر: WHISPER_MODEL=medium یا large-v3-turbo؛ بهترین: GROQ_API_KEY
+  - کاور: iTunes تو چند کشور (us/ir/tr/gb) + Deezer + کاور خود ویدیو (thumbnail یوتیوب، مربعی‌شده) به‌عنوان آخرین راه؛
+    تطبیق نرم‌تر اسم آهنگ/خواننده
 
-تغییرهای v16.27 نسبت به v16.26:
-  - فقط حدس ترانه‌ای داریم و ACR/Shazam/دیتابیس هیچ‌کدوم چیزی نشناختن (معمولاً کاور/ریمیکس): آخرین راه به‌جای ۱۲ فقط
-    LAST_RESORT_BUDGET_GUESS=5 ثانیه (نسخه‌های سرعت/پیچ برای کاور فایده‌ای نداره)
+ترتیب تشخیص:
+  1) دیتابیس خودت (fp_engine)  2) رای‌گیری ACR + Shazam + ملودی + متن ترانه  3) آخرین راه: نسخه‌های دستکاری‌شده
 
-تغییرهای v16.26 نسبت به v16.25:
-  - تطبیق ترانه‌ای تأییدشده (>= 8 کلمه، وزن >= LYRICS_FAST_W=0.8) بدون رقیب: همون لحظه جواب داده می‌شه و منتظر Shazam/ACR نمی‌مونه
-  - آهنگ غیرفارسی (ترکی/انگلیسی/...): نسخه‌ی تشخیص خودکار اول جستجو می‌شه (قبلاً فقط انگلیسی)
-
-تغییرهای v16.25 نسبت به v16.24 (متن ترانه دست‌نخورده):
-  - ملودی: امتیاز خیلی قوی (وزن >= HUM_SOLO_W=0.66) بدون رقیب = قبول فوری؛ امتیاز نسبتاً قوی (>= HUM_SOLO_MIN=0.55) = آخر کار
-    به‌عنوان حدس (با «آهنگ اشتباه»). خاموش: HUM_SOLO=0
-  - دانلود: جستجو با چند شکل (خواننده‌ی اول، بدون پرانتز، فقط اسم آهنگ)؛ اگه یه ویدیو خطا داد نفر بعدی؛
-    اگه لینک ACR کار نکرد جستجو؛ علت خطا تو پیام ثبت می‌شه
-
-تغییرهای v16.24 نسبت به v16.23:
-  - صدا (پیانو/بی‌کلام): نتیجه‌ی خامِ جستجوی یوتیوب دیگه به‌عنوان جواب داده نمی‌شه (AUDIO_SEARCH_GUESS=1 برای برگردوندن)؛
-    لیست «شاید» برای متن تایپ‌شده مثل قبل کار می‌کنه
-  - عنوان‌های کامپایل/اسپم (best music، trending، playlist، mix، ...) از نتیجه‌های جستجوی تأییدنشده حذف می‌شن
-
-تغییرهای v16.23 نسبت به v16.22 (بخش متن ترانه دست نخورده):
-  - ملودی: امتیاز >= 0.85 سقف وزن بالاتر (HUM_CAP_STRONG=0.7)؛ ملودی تنها هنوز قبول نمی‌شه، ولی با هر شاهد دوم (تکه‌ی دیگه/ترانه) قبول می‌شه
-  - سرعت: دو شاهد مستقل (مثلاً ملودی + ترانه) هم‌نظر و وزن >= 1.0: فوری قبول (بدون صبر برای Shazam/آخرین راه). MULTI_FAST_W
-  - دانلود: از همون لحظه‌ای که آهنگ محتمل شد (وزن >= 0.6) تو پس‌زمینه شروع می‌شه (PREFETCH=0 برای خاموش‌کردن)؛ اگه aria2c نصب باشه
-    با چند اتصال دانلود می‌شه (apt install aria2)
-
-تغییرهای v16.22 نسبت به v16.21:
-  - باگ ملودی (humming) درست شد: امتیاز ملودی ۰..۱ می‌آد (مثلاً ۰.۹۶) ولی تقسیم بر ۱۰۰ می‌شد و وزنش ~۰.۰۱ می‌شد
-    (یعنی ملودی از اول هیچ تأثیری نداشت). حالا ملودی قوی وزن واقعی داره. HUM_MIN=0.3: امتیاز کمتر = نویز
-  - اگه حدس ضعیف ترانه با ملودی/شاهد دیگه هم‌نظر بود، منتظر تموم شدن کل کار ترانه نمی‌مونه (قبلاً ~۴۲ ثانیه، حالا خیلی کمتر)
-
-تغییرهای v16.21 نسبت به v16.20:
-  - مثل بات اصلی: اگه ترانه‌ی هیچ کاندیدایی تأیید نشد، نتیجه‌های بالای جستجو (تأییدنشده) به‌عنوان حدس/لیست «شاید» داده می‌شن
-    (هم برای متن تایپ‌شده، هم برای صدا). خاموش‌کردن: LYRICS_SEARCH_GUESS=0
-
-تغییرهای v16.20 نسبت به v16.19:
-  - حدس ضعیف متن ترانه همون لحظه ذخیره می‌شه؛ اگه جستجوی ترانه دیر تموم شد (مثل ۴۲ ثانیه)، دیگه دور ریخته نمی‌شه
-  - کاندیدهای بعدی هم به‌عنوان گزینه‌ی «آهنگ اشتباه» همراه حدس داده می‌شن
-
-تغییرهای v16.19 نسبت به v16.18:
-  - اگه جواب قطعی نبود ولی متن ترانه تطبیق نسبی (overlap>=0.35 و >=2 تطابق) داشت، بهترین حدس با گزینه‌های «آهنگ اشتباه»
-    داده می‌شه (به‌جای «پیدا نشد»). خاموش‌کردن: LYRICS_GUESS=0  آستانه‌ها: LYR_GUESS_OVERLAP LYR_GUESS_HITS LYR_GUESS_W
-  - رونویسی‌های تقریباً تکراری (شباهت >= 85٪) دوباره جستجو نمی‌شن
-
-تغییرهای v16.18 نسبت به v16.17:
-  متن ترانه (Groq / Whisper):
-  - Groq دو بار صدا زده می‌شه: یک بار با زبان فارسی + prompt (برای فارسی/لری)، یک بار با تشخیص خودکار
-    (برای آهنگ‌های غیرفارسی). هر دو نتیجه به ترتیب اولویت جستجو می‌شن
-  - اگه هیچ‌کدوم جواب نداد: نسخه‌ی «فقط صدای خواننده» (vocal) هم یک بار به Groq می‌ره
-  - خطای 429 گروک: یک بار با تأخیر دوباره امتحان می‌شه
-  - فیلتر hallucination قوی‌تر (ریمکس، ترجمه، تکرار خود prompt)؛ تکرار ترانه‌ای (نه نه نه) دیگه کل متن رو دور نمی‌ریزه
-  - جستجوی نیمه‌نیمه از ۱۰ کلمه به بالا (قبلاً ۱۴)
-  ملودی (humming):
-  - تا ۵ نتیجه‌ی ملودی از ACR خونده می‌شه و رتبه‌ی پایین‌تر وزن کمتر داره
-  - نسخه‌های تمیز/صدای خواننده به ACR هم می‌رن (ملودی روی صدای تمیز خیلی بهتر جواب می‌ده)
-  - اگه ملودی روی نسخه‌ی اصلی و نسخه‌ی تمیز، هر دو یک آهنگ رو نشون بدن، وزنش بالاتر می‌ره (رأی چندگانه)
-  - نسخه‌های clean/vocal اول اجرا می‌شن (قبلاً آخر صف بودن)، و بودجه‌ی آخرین راه ۱۲ ثانیه شد
-
-دانلود (تو همین فایل): mp3 با کاور + تگ، موازی و کش‌شده
+دانلود:
     fut = recognition.start_download(song["title"], song["artist"], dur=song.get("dur"),
                                      cover_url=song.get("cover"), yt=song.get("yt"))
     path = await asyncio.to_thread(fut.result, 120)
-    await bot.send_audio(chat_id, open(path, "rb"), title=song["title"], performer=song["artist"],
-                         thumbnail=recognition.thumb_of(path))
-  env: COOKIES_FILE (همون کوکی بات؛ یا YT_COOKIES)  DL_BITRATE=192  DL_DIR=/tmp/dl  DL_FRAGMENTS=8
+  env: COOKIES_FILE / YT_COOKIES  DL_BITRATE=192  DL_DIR=/tmp/dl  DL_FRAGMENTS=8  DL_FORMAT=mp3|m4a
 
-ترتیب تشخیص:
-  1) دیتابیس خودت (fp_engine)  2) رای‌گیری ACR + Shazam + ملودی + متن ترانه + رای ضعیف دیتابیس
-  3) آخرین راه: نسخه‌های دستکاری‌شده
-
-محیط (.env) - همه اختیاری:
-  GUESS_MIN_W=0.75  TOTAL_TIMEOUT=100
-  WHISPER_MODEL=small   (دقیق‌تر: medium یا large-v3-turbo؛ خالی = متن ترانه خاموش)
-  WHISPER_COMPUTE=int8  WHISPER_LANG=  WHISPER_THREADS=4  WHISPER_MAX_PIECES=2  WHISPER_WAIT=45
-  WHISPER_BEAM=1 (برای دقت بیشتر ۳ یا ۵؛ کندتر)  WHISPER_PRELOAD=1
-  FAST_W=1.0  FAST_GRACE=2  SOFT_LAUNCH=4  LYRICS_DELAY=2  SHAZAM_TIMEOUT=20  SHAZAM_THREADS=3
-  FP_STRONG=60  FP_STRONG2=20  FP_WEAK_MIN=12  LOCAL_PIECES=3
-  GROQ_API_KEY= GROQ_MODEL=whisper-large-v3 GROQ_LANG=fa GROQ_PROMPT="متن ترانه‌ی فارسی و لری"
-  HUM_CAP=0.6 HUM_VOTE_BONUS=0.2 HUM_VOTE_CAP=0.4 ACR_VARIANT_KINDS=clean,vocal (خالی = خاموش؛ هر کدوم یک سهمیه‌ی ACR)
-  DEBUG_KEEP_DIR=/tmp/dbg (فقط عیب‌یابی)  LAST_RESORT=1  LAST_RESORT_PIECES=2  VAR_WORKERS=2
-  LAST_RESORT_BUDGET=12 WHISPER_LOOSE=1  DB_PATH
+محیط (.env) - همه اختیاری: GUESS_MIN_W TOTAL_TIMEOUT WHISPER_MODEL WHISPER_BEAM GROQ_API_KEY GROQ_MODEL GROQ_LANG
+  HUM_* LYR_* WEB_SEARCH GOOGLE_CSE_KEY/CX BRAVE_API_KEY PREFETCH LAST_RESORT ANY_GUESS_W DB_PATH ...
 """
 import asyncio
 import base64
@@ -132,19 +71,20 @@ def _f(name, default):
         return float(default)
 
 
-GUESS_MIN_W = _f("GUESS_MIN_W", 0.75)
+GUESS_MIN_W = _f("GUESS_MIN_W", 0.5)
+ANY_GUESS_W = _f("ANY_GUESS_W", 0.2)          # کف وزن برای حدس نهایی (هر منبعی)
 TOTAL_TIMEOUT = _f("TOTAL_TIMEOUT", 100)
-FP_STRONG = _f("FP_STRONG", 60)
-FP_STRONG2 = _f("FP_STRONG2", 20)
-FP_STRONG_SINGLE = _f("FP_STRONG_SINGLE", 45)
-FP_WEAK_MIN = _f("FP_WEAK_MIN", 12)
+FP_STRONG = _f("FP_STRONG", 50)
+FP_STRONG2 = _f("FP_STRONG2", 16)
+FP_STRONG_SINGLE = _f("FP_STRONG_SINGLE", 38)
+FP_WEAK_MIN = _f("FP_WEAK_MIN", 10)
 LOCAL_PIECES = max(1, int(_f("LOCAL_PIECES", 3)))
-HUM_CAP = _f("HUM_CAP", 0.6)
-HUM_CAP_STRONG = _f("HUM_CAP_STRONG", 0.7)   # سقف وزن ملودی وقتی امتیازش >= 0.85 باشه
-HUM_SOLO = os.environ.get("HUM_SOLO", "1") == "1"       # ملودیِ خیلی قوی بدون رقیب: بدون شاهد دوم هم قبول
-HUM_SOLO_W = _f("HUM_SOLO_W", 0.66)     # وزن >= این (امتیاز ملودی ~0.88+): قبول فوری
-HUM_SOLO_MIN = _f("HUM_SOLO_MIN", 0.55)  # وزن >= این (امتیاز ~0.73+): آخر کار به‌عنوان حدس (با «آهنگ اشتباه») داده می‌شه
-HUM_MIN = _f("HUM_MIN", 0.3)            # امتیاز ملودی (۰..۱) کمتر از این = نویز، نادیده گرفته می‌شه
+HUM_CAP = _f("HUM_CAP", 0.7)
+HUM_CAP_STRONG = _f("HUM_CAP_STRONG", 0.85)   # سقف وزن ملودی وقتی امتیازش >= 0.85 باشه
+HUM_SOLO = os.environ.get("HUM_SOLO", "1") == "1"
+HUM_SOLO_W = _f("HUM_SOLO_W", 0.5)
+HUM_SOLO_MIN = _f("HUM_SOLO_MIN", 0.3)
+HUM_MIN = _f("HUM_MIN", 0.2)
 HUM_VOTE_BONUS = _f("HUM_VOTE_BONUS", 0.2)
 HUM_VOTE_CAP = _f("HUM_VOTE_CAP", 0.4)
 ACR_VARIANT_KINDS = {k.strip() for k in os.environ.get("ACR_VARIANT_KINDS", "clean,vocal").split(",") if k.strip()}
@@ -152,56 +92,57 @@ WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small").strip()
 WHISPER_COMPUTE = os.environ.get("WHISPER_COMPUTE", "int8").strip() or "int8"
 WHISPER_LANG = os.environ.get("WHISPER_LANG", "").strip()
 WHISPER_MAX_PIECES = int(_f("WHISPER_MAX_PIECES", 3))
-WHISPER_WAIT = _f("WHISPER_WAIT", 45)
+WHISPER_WAIT = _f("WHISPER_WAIT", 60)
 WHISPER_PRELOAD = os.environ.get("WHISPER_PRELOAD", "1") == "1"
 WHISPER_LOOSE = os.environ.get("WHISPER_LOOSE", "1") == "1"
-GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()      # اختیاری: Whisper large-v3 میزبانی‌شده (دقیق‌تر + CPU سرور رو مصرف نمی‌کنه)
+GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "whisper-large-v3").strip()
 GROQ_LANG = os.environ.get("GROQ_LANG", "fa").strip()
 GROQ_PROMPT = os.environ.get("GROQ_PROMPT", "متن ترانه‌ی فارسی و لری").strip()
 GROQ_TIMEOUT = _f("GROQ_TIMEOUT", 12)
 LYRICS_SEARCH_BUDGET = _f("LYRICS_SEARCH_BUDGET", 15)
 LYRICS_FINAL_WAIT = _f("LYRICS_FINAL_WAIT", 10)
-LYRICS_GUESS = os.environ.get("LYRICS_GUESS", "1") == "1"      # جواب قطعی نبود: بهترین حدس متنی رو (با گزینه‌های «آهنگ اشتباه») بده، به‌جای «پیدا نشد»
-LYR_GUESS_OVERLAP = _f("LYR_GUESS_OVERLAP", 0.35)
+LYRICS_GUESS = os.environ.get("LYRICS_GUESS", "1") == "1"
+LYR_GUESS_OVERLAP = _f("LYR_GUESS_OVERLAP", 0.25)
 LYR_GUESS_HITS = int(_f("LYR_GUESS_HITS", 2))
-LYR_GUESS_W = _f("LYR_GUESS_W", 0.55)
+LYR_GUESS_W = _f("LYR_GUESS_W", 0.65)
 LYR_SEARCH_W = _f("LYR_SEARCH_W", 0.5)
-AUDIO_SEARCH_GUESS = os.environ.get("AUDIO_SEARCH_GUESS", "0") == "1"   # صدا: نتیجه‌ی جستجوی تأییدنشده هم به‌عنوان جواب؟ (پیش‌فرض نه: برای پیانو/بی‌کلام آهنگ بی‌ربط می‌داد)
-WEB_SEARCH = os.environ.get("WEB_SEARCH", "1") == "1"      # جستجوی وب (مثل گوگل) برای متن ترانه؛ WEB_SEARCH=0 خاموش
+AUDIO_SEARCH_GUESS = os.environ.get("AUDIO_SEARCH_GUESS", "1") == "1"
+WEB_SEARCH = os.environ.get("WEB_SEARCH", "1") == "1"
 WEB_TIMEOUT = _f("WEB_TIMEOUT", 6)
-WEB_STRONG_RATIO = _f("WEB_STRONG_RATIO", 0.65)     # سهم کلمه‌های متن که تو عنوان+خلاصه‌ی نتیجه هست (قطعی)
+WEB_STRONG_RATIO = _f("WEB_STRONG_RATIO", 0.6)
 WEB_STRONG_HITS = int(_f("WEB_STRONG_HITS", 4))
-WEB_WEAK_RATIO = _f("WEB_WEAK_RATIO", 0.45)         # حدس ضعیف
-GOOGLE_CSE_KEY = os.environ.get("GOOGLE_CSE_KEY", "").strip()   # اختیاری: Google Programmable Search (رسمی)
+WEB_WEAK_RATIO = _f("WEB_WEAK_RATIO", 0.4)
+GOOGLE_CSE_KEY = os.environ.get("GOOGLE_CSE_KEY", "").strip()
 GOOGLE_CSE_CX = os.environ.get("GOOGLE_CSE_CX", "").strip()
-BRAVE_API_KEY = os.environ.get("BRAVE_API_KEY", "").strip()     # اختیاری: Brave Search API
-LYRICS_SEARCH_GUESS = os.environ.get("LYRICS_SEARCH_GUESS", "1") == "1"   # تطبیق ترانه‌ای نبود: نتیجه‌های بالای جستجو (مثل بات اصلی) به‌عنوان حدس/لیست «شاید»
-GROQ_FALLBACK_LOCAL = os.environ.get("GROQ_FALLBACK_LOCAL", "0") == "1"   # اگه Groq جواب داد ولی متن خالی بود، Whisper محلی هم امتحان بشه؟
+BRAVE_API_KEY = os.environ.get("BRAVE_API_KEY", "").strip()
+LYRICS_SEARCH_GUESS = os.environ.get("LYRICS_SEARCH_GUESS", "1") == "1"
+GROQ_FALLBACK_LOCAL = os.environ.get("GROQ_FALLBACK_LOCAL", "0") == "1"
 SHAZAM_THREADS = max(1, int(_f("SHAZAM_THREADS", 3)))
 LAST_RESORT = os.environ.get("LAST_RESORT", "1") == "1"
 LAST_RESORT_PIECES = max(1, int(_f("LAST_RESORT_PIECES", 2)))
-VAR_WORKERS = max(1, int(_f("VAR_WORKERS", 2)))          # روی ۲ هسته بیشتر از ۲ ffmpeg همزمان Shazam رو گرسنه می‌کنه
+VAR_WORKERS = max(1, int(_f("VAR_WORKERS", 2)))
 LAST_RESORT_BUDGET = _f("LAST_RESORT_BUDGET", 12)
-LAST_RESORT_BUDGET_GUESS = _f("LAST_RESORT_BUDGET_GUESS", 5)   # فقط حدس ترانه‌ای داریم و هیچ موتور آنلاینی چیزی نشناخته (کاور/ریمیکس): آخرین راه کوتاه‌تر
+LAST_RESORT_BUDGET_GUESS = _f("LAST_RESORT_BUDGET_GUESS", 5)
 ACR_TIMEOUT = 15
-SHAZAM_TIMEOUT = _f("SHAZAM_TIMEOUT", 8)          # هر تلاش؛ اتصال گیرکرده رها و دوباره امتحان می‌شه
+SHAZAM_TIMEOUT = _f("SHAZAM_TIMEOUT", 8)
 SHAZAM_TRIES = max(1, int(_f("SHAZAM_TRIES", 2)))
 SHAZAM_COOLDOWN = _f("SHAZAM_COOLDOWN", 120)
 SHAZAM_VARIANT_KINDS = {k.strip() for k in os.environ.get("SHAZAM_VARIANT_KINDS", "clean,slow,fast").split(",") if k.strip()}
-FAST_W = _f("FAST_W", 1.0)
+FAST_W = _f("FAST_W", 0.9)
 FAST_GRACE = _f("FAST_GRACE", 2)
 SOFT_LAUNCH = _f("SOFT_LAUNCH", 4)
 LYRICS_DELAY = _f("LYRICS_DELAY", 2)
-TIE_GAP = 0.15
-EARLY_W = 1.6
-EARLY_GAP = 0.5
-LAST_GAP = 0.3
+TIE_GAP = 0.1
+EARLY_W = 1.4
+EARLY_GAP = 0.4
+LAST_GAP = 0.25
 MAX_PIECES = 3
-MULTI_FAST_W = _f("MULTI_FAST_W", 1.0)      # دو نوع شاهد مستقل (مثلاً ملودی + ترانه) هم‌نظر شدن و وزن >= این: بدون صبر قبول
-PREFETCH = os.environ.get("PREFETCH", "1") == "1"   # دانلود از همون لحظه‌ای که آهنگ محتمل شد شروع می‌شه
-PREFETCH_W = _f("PREFETCH_W", 0.6)
-LYRICS_FAST_W = _f("LYRICS_FAST_W", 0.8)    # تطبیق ترانه‌ای تأییدشده (>= 8 کلمه) بدون رقیب: بدون صبر برای Shazam/ACR قبول (0 = خاموش)
+MULTI_FAST_W = _f("MULTI_FAST_W", 0.9)
+PREFETCH = os.environ.get("PREFETCH", "1") == "1"
+PREFETCH_W = _f("PREFETCH_W", 0.55)
+LYRICS_FAST_W = _f("LYRICS_FAST_W", 0.6)
+LONG_PIECE_SEC = int(_f("LONG_PIECE_SEC", 60))   # تکه‌ی پیوسته‌ی مخصوص متن ترانه (0 = خاموش)
 
 _POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="rec")
 _WPOOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="whisper")
@@ -213,6 +154,11 @@ _SESS.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=12))
 _cfg = {"load": None, "local": None, "words": None, "local_excl": False}
 
 _ONLINE = ("acr", "shazam")
+
+
+def _is_long(p) -> bool:
+    """تکه‌ی طولانی مخصوص متن ترانه ({sid}_L.mp3)"""
+    return os.path.splitext(os.path.basename(str(p)))[0].endswith("_L")
 
 
 def _accepts_exclude(fn):
@@ -235,7 +181,7 @@ def init(load_accounts, local_fn=None, words_fn=None):
     if words_fn and WHISPER_MODEL and WHISPER_PRELOAD:
         threading.Thread(target=_get_whisper, daemon=True, name="whisper-load").start()
     threading.Thread(target=_sh_warm, daemon=True, name="shazam-warm").start()
-    log.info("recognition v16.29: local=%s lyrics=%s whisper=%s",
+    log.info("recognition v17.1: local=%s lyrics=%s whisper=%s",
              bool(local_fn), bool(words_fn), ("groq+" if GROQ_KEY else "") + (WHISPER_MODEL or "off"))
 
 
@@ -303,6 +249,22 @@ def same_song(a: dict, b: dict) -> bool:
                or difflib.SequenceMatcher(None, x, y).ratio() >= 0.75 for x in xa for y in xb)
 
 
+_SOFT_SRC = ("lyrics", "hum")
+
+
+def same_song_soft(a: dict, b: dict) -> bool:
+    """مثل same_song، ولی اگه یکی از دو نتیجه از ترانه/ملودی باشه، فقط عنوانِ یکسان کافیه (خواننده‌ی ترانه‌ی پیداشده
+    معمولاً اسم کاور/آپلودکننده‌ی یوتیوبه، نه خواننده‌ی اصلی: «ترانه درست بود ولی خواننده‌ی دیگه»)."""
+    if same_song(a, b):
+        return True
+    if a.get("src") in _SOFT_SRC or b.get("src") in _SOFT_SRC:
+        ta, tb = title_key(a.get("title")), title_key(b.get("title"))
+        if not ta or not tb or ta in _GENERIC or tb in _GENERIC or min(len(ta), len(tb)) < 4:
+            return False
+        return ta == tb or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.88
+    return False
+
+
 def is_rejected(song: dict, rejected) -> bool:
     tk = title_key(song.get("title"))
     if not tk:
@@ -358,6 +320,7 @@ def ask_local_full(paths, rejected=()):
     if not _cfg["local"] or not paths:
         return None, []
     rejected = set(rejected or ())
+    paths = [p for p in paths if not _is_long(p)]
     pieces = list(paths[:LOCAL_PIECES])
     results = list(_POOL.map(lambda p: _local_piece(p, rejected), pieces))
     by = {}
@@ -381,7 +344,7 @@ def ask_local_full(paths, rejected=()):
     for j, pp, rr in lst:
         if rr["score"] >= FP_WEAK_MIN:
             votes.append({"src": "local", "title": rr["title"], "artist": rr["artist"], "dur": rr.get("duration"),
-                          "link": None, "yt": None, "w": min(0.7, rr["score"] / 70), "path": pp, "idx": j})
+                          "link": None, "yt": None, "w": min(0.7, rr["score"] / 60), "path": pp, "idx": j})
     return None, votes
 
 
@@ -427,7 +390,6 @@ def _acc_fail(acc_id):
 
 
 def _num(x, default=0.0) -> float:
-    """ACRCloud بعضی فیلدها (duration_ms, score) رو گاهی رشته می‌فرسته."""
     try:
         return float(x)
     except (TypeError, ValueError):
@@ -438,7 +400,7 @@ def _acr_parse(j) -> list:
     out = []
     md = j.get("metadata") or {}
     for kind in ("custom_files", "music", "humming"):
-        limit = 5 if kind == "humming" else 3          # ملودی: تا ۵ کاندیدا، رتبه‌ی پایین‌تر وزن کمتر
+        limit = 5 if kind == "humming" else 3
         for rank, m in enumerate((md.get(kind) or [])[:limit]):
             if not m.get("title"):
                 continue
@@ -449,15 +411,14 @@ def _acr_parse(j) -> list:
             raw_score = _num(m.get("score"))
             score = raw_score / 100
             if kind == "humming":
-                # امتیاز ملودی ۰..۱ می‌آد (مثلاً ۰.۹۶)، نه ۰..۱۰۰؛ قبلاً تقسیم بر ۱۰۰ می‌شد و ملودیِ قوی عملاً صفر می‌شد
                 score = raw_score if raw_score <= 1.0 else raw_score / 100
                 if score < HUM_MIN:
                     continue
-                w = min(HUM_CAP_STRONG if score >= 0.85 else HUM_CAP, score * 0.75) * (1.0 - 0.08 * rank)      # ملودی تنها هرگز قبول نمی‌شه
+                w = min(HUM_CAP_STRONG if score >= 0.85 else HUM_CAP, score * 0.85) * (1.0 - 0.06 * rank)
                 src = "hum"
                 log.info("acr hum #%d: '%s' raw score=%s -> w=%.2f", rank + 1, m["title"], m.get("score"), w)
             elif kind == "music":
-                w = min(1.1, score * 1.15)
+                w = min(1.1, score * 1.2)
                 src = "acr"
             else:
                 w = min(1.0, score * 1.05)
@@ -515,7 +476,7 @@ def _acr(path):
 
 
 # ======================================================================================
-# Shazam (هر تماس لوپ مخصوص خودش رو داره؛ تماس‌ها موازی‌ان و هم‌دیگه رو بلاک نمی‌کنن)
+# Shazam
 # ======================================================================================
 _SH = {"fails": 0, "until": 0.0}
 _SH_SEM = threading.Semaphore(SHAZAM_THREADS)
@@ -523,7 +484,7 @@ _SH_SEM = threading.Semaphore(SHAZAM_THREADS)
 
 def _sh_warm():
     try:
-        from shazamio import Shazam  # noqa: F401  (import گرم می‌شه)
+        from shazamio import Shazam  # noqa: F401
     except Exception:
         pass
 
@@ -536,8 +497,7 @@ async def _shazam_async(path):
 
 
 def _shazam(path, variant=False):
-    """-> (items, answered)
-    variant=True: نسخه‌ی دستکاری‌شده؛ یک تلاش، و شکستش حساب breaker نمی‌شه."""
+    """-> (items, answered). variant=True: یک تلاش، و شکستش حساب breaker نمی‌شه."""
     if time.time() < _SH["until"]:
         return [], False
     out, ok = None, False
@@ -569,8 +529,7 @@ def _shazam(path, variant=False):
             if _SH["fails"] >= 3:
                 _SH["until"] = time.time() + SHAZAM_COOLDOWN
                 _SH["fails"] = 0
-                log.warning("shazam disabled for %ds after repeated failures (server IP may be blocked/slow)",
-                            SHAZAM_COOLDOWN)
+                log.warning("shazam disabled for %ds after repeated failures", SHAZAM_COOLDOWN)
     if not ok:
         return [], False
     t = (out or {}).get("track")
@@ -616,13 +575,15 @@ def _get_whisper():
 
 
 def _whisper_pass(model, path, lang, vad, strict):
-    kw = dict(beam_size=max(1, int(_f("WHISPER_BEAM", 1))),
+    kw = dict(beam_size=max(1, int(_f("WHISPER_BEAM", 2))),
               condition_on_previous_text=False, temperature=0.0, vad_filter=bool(vad))
     if vad:
         kw["vad_parameters"] = dict(min_silence_duration_ms=300)
     if lang:
         kw["language"] = lang
-    nsp, lp, cr = (0.6, -1.3, 2.4) if strict else (0.9, -1.7, 2.6)
+        if lang == "fa" and GROQ_PROMPT:
+            kw["initial_prompt"] = GROQ_PROMPT      # مدل رو روی املای فارسی ترانه جهت می‌ده
+    nsp, lp, cr = (0.7, -1.5, 2.5) if strict else (0.92, -1.9, 2.7)
     segs, info = model.transcribe(path, **kw)
     kept = []
     drop = {"no_speech": 0, "logprob": 0, "compress": 0, "halluc": 0}
@@ -647,7 +608,6 @@ def _whisper_pass(model, path, lang, vad, strict):
 
 
 def _fa_ratio(text):
-    """نسبت حروف فارسی/عربی به کل حروف متن"""
     letters = [c for c in (text or "") if c.isalpha()]
     if not letters:
         return 0.0
@@ -682,11 +642,13 @@ def _groq_call(path, lang, prompt):
             kept = []
             for sg in segs:
                 t = (sg.get("text") or "").strip()
-                if not t or (sg.get("no_speech_prob") or 0) >= 0.9 or (sg.get("compression_ratio") or 0) > 2.6:
+                if not t or (sg.get("compression_ratio") or 0) > 2.7:
                     continue
+                if (sg.get("no_speech_prob") or 0) >= 0.95 and (sg.get("avg_logprob") or 0) < -1.2:
+                    continue          # آواز با موزیک no_speech_prob بالا می‌گیره؛ فقط اگه اطمینان مدل هم پایین بود حذف
                 if len(t) < 60 and _HALLU_SEG.search(t):
                     continue
-                if pe and pe in fold(t):          # خود prompt تو خروجی تکرار شده = hallucination
+                if pe and pe in fold(t):
                     continue
                 kept.append(t)
             text = " ".join(kept).strip()
@@ -700,8 +662,7 @@ def _groq_call(path, lang, prompt):
 
 
 def _groq_candidates(path, lang=None):
-    """-> [(text, det, loose)] بهترین اول | [] اگه چیزی نشنید | None اگه همه‌ی درخواست‌ها شکست خوردن.
-    بدون زبان قفل‌شده: یک بار فارسی+prompt و یک بار خودکار، موازی."""
+    """-> [(text, det, loose)] بهترین اول | [] اگه چیزی نشنید | None اگه همه‌ی درخواست‌ها شکست خوردن."""
     if lang:
         jobs = [(lang, GROQ_PROMPT if lang == "fa" else "")]
     else:
@@ -721,7 +682,7 @@ def _groq_candidates(path, lang=None):
         if fold(a["text"]) == fold(b["text"]):
             outs = [a]
         elif b["det"] not in ("persian", "farsi", "") and _fa_ratio(b["text"]) < 0.3:
-            outs = [b, a]          # آهنگ غیرفارسی (انگلیسی/ترکی/...): نسخه‌ی خودکار اول (نسخه‌ی فارسی‌اجباری برای این آهنگ آشغاله)
+            outs = [b, a]
     final = []
     for o in outs:
         det = "fa" if (o["lang"] == "fa" and _fa_ratio(o["text"]) >= 0.6) else None
@@ -730,7 +691,6 @@ def _groq_candidates(path, lang=None):
 
 
 def _groq_transcribe(path, lang=None):
-    """سازگار با کد قدیمی: فقط بهترین متن"""
     c = _groq_candidates(path, lang)
     if c is None:
         return None
@@ -738,8 +698,7 @@ def _groq_transcribe(path, lang=None):
 
 
 def _transcribe_local(path, lang=None, skip_vad=False):
-    """Whisper محلی. پاس اول: با VAD و فیلتر سخت‌گیر. اگه چیزی نشنید، پاس دوم: بدون VAD و فیلتر نرم‌تر
-    (VAD گاهی آواز با موزیک رو «غیرگفتار» می‌دونه و کل صدا رو حذف می‌کنه)."""
+    """Whisper محلی. پاس اول: با VAD و فیلتر سخت‌گیر. اگه چیزی نشنید، پاس دوم: بدون VAD و فیلتر نرم‌تر."""
     model = _get_whisper()
     if model is None:
         return "", None, False
@@ -756,7 +715,7 @@ def _transcribe_local(path, lang=None, skip_vad=False):
                 log.info("whisper pass2 (no vad): %d chars, dropped=%s", len(text), drop)
             det = None
             if text and not WHISPER_LANG and not lang:
-                if getattr(info, "language_probability", 0) >= 0.85 and getattr(info, "language", None):
+                if getattr(info, "language_probability", 0) >= 0.8 and getattr(info, "language", None):
                     det = info.language
             return text, det, loose
     except Exception as e:
@@ -765,7 +724,6 @@ def _transcribe_local(path, lang=None, skip_vad=False):
 
 
 def _transcribe(path, lang=None, skip_vad=False):
-    """سازگار با کد قدیمی -> (text, زبان تشخیص‌داده‌شده یا None, loose)"""
     c = _transcribe_multi(path, lang, skip_vad)
     return c[0] if c else ("", None, False)
 
@@ -778,7 +736,7 @@ def _transcribe_multi(path, lang=None, skip_vad=False):
         if c:
             return c
         if c is not None and not GROQ_FALLBACK_LOCAL:
-            return []       # Groq جواب داد و چیزی نشنید (مثلاً فقط موزیکه): Whisper محلیِ کند رو تکرار نمی‌کنیم
+            return []
     t, det, loose = _transcribe_local(path, lang, skip_vad)
     return [(t, det, loose)] if t else []
 
@@ -792,9 +750,9 @@ def _usable_words(text):
         if out and w == out[-1]:
             run += 1
             if run >= 7:
-                return []          # ۸ بار پشت‌سرهم = hallucination
+                return []
             if run >= 2:
-                continue           # تکرار ترانه‌ای (نه نه نه) به ۲ بار فشرده می‌شه
+                continue
         else:
             run = 0
         out.append(w)
@@ -804,11 +762,10 @@ def _usable_words(text):
 
 
 def _word_tries(ws):
-    """کل کلمات و دو نیمه (پنجره‌بندی رو خود find_song_by_words بات انجام می‌ده)."""
     tries = []
     c = _clean_words(ws)
     if c != list(ws) and len(c) >= 4:
-        tries.append(c)            # بدون «لالا/نانا/آه...»: اون‌ها جستجو رو به لالایی و آهنگ‌های بی‌ربط می‌کشن
+        tries.append(c)
     tries.append(ws)
     if len(ws) >= 10:
         h = len(ws) // 2
@@ -817,12 +774,12 @@ def _word_tries(ws):
 
 
 def _find_by_words(ws):
-    """-> (song, n_words). song["loose"]=True یعنی حدس ضعیف (تطبیق ناقص)؛ فقط اگه هیچ تطبیق قطعی‌ای پیدا نشه برمی‌گرده."""
+    """-> (song, n_words). song["loose"]=True یعنی حدس ضعیف."""
     wf = _cfg["words"]
     t_begin = time.time()
     loose, loose_n = None, 0
     for t in _word_tries(ws):
-        if time.time() - t_begin > LYRICS_SEARCH_BUDGET:      # جستجوی ترانه تو bot.py می‌تونه تا ۳۰ ثانیه طول بکشه؛ تلاش بعدی شروع نشه
+        if time.time() - t_begin > LYRICS_SEARCH_BUDGET:
             log.info("lyrics search: budget (%.0fs) used up", LYRICS_SEARCH_BUDGET)
             break
         try:
@@ -846,10 +803,9 @@ def _find_by_words(ws):
 
 
 def _piece_cands(p, lang, skip_vad, first):
-    """کاندیدهای متن یک تکه (تنبل: اگه اولی ترانه رو پیدا کرد، بقیه اجرا نمی‌شن)."""
     for c in _transcribe_multi(p, lang, skip_vad):
         yield c
-    if GROQ_KEY and first:        # آخرین تلاش: صدای فیلترشده (خواننده بالا، موزیک پایین)
+    if GROQ_KEY and first:
         v, r = None, None
         try:
             v = _variant(p, "vocal")
@@ -868,10 +824,9 @@ def _piece_cands(p, lang, skip_vad, first):
 
 
 def _guess_items(gs, gp, gi):
-    """حدس ضعیف + چند کاندیدای بعدی (برای دکمه‌ی «آهنگ اشتباه»)؛ وزن‌ها کمه تا تنهایی قبول نشن."""
-    w0 = LYR_SEARCH_W if gs.get("unverified") else LYR_GUESS_W     # نتیجه‌ی جستجوی تأییدنشده کم‌اعتمادتره
+    w0 = LYR_SEARCH_W if gs.get("unverified") else LYR_GUESS_W
     out = [{"src": "lyrics", "title": gs["title"], "artist": gs.get("artist") or "", "w": w0,
-            "dur": None, "link": gs.get("link"), "yt": None, "path": gp, "idx": gi, "loose": True}]
+            "dur": None, "link": gs.get("link"), "yt": gs.get("yt"), "path": gp, "idx": gi, "loose": True}]
     for k, o in enumerate((gs.get("others") or [])[:3]):
         out.append({"src": "lyrics", "title": o["title"], "artist": o.get("artist") or "",
                     "w": max(0.1, w0 - 0.12 * (k + 1)), "dur": None, "link": None, "yt": None,
@@ -880,20 +835,19 @@ def _guess_items(gs, gp, gi):
 
 
 def _lyrics_vote(paths, stop=None, partial=None):
-    """partial: لیست مشترک؛ هر حدس ضعیف همون لحظه توش گذاشته می‌شه تا اگه کار ترانه دیر تموم شد، دور ریخته نشه."""
     wf = _cfg["words"]
     if not wf or not (WHISPER_MODEL or GROQ_KEY):
         return [], True
-    lang = None            # قفل زبان فقط داخل همین درخواست (بین کاربرها قفل نمی‌مونه)
+    lang = None
     all_ws = []
     tried = []
-    guess = None           # بهترین حدس ضعیف: (song, path, idx)
-    skip_vad = False       # اگه تکه‌ی قبلی فقط با پاس دوم متن داد، برای بعدی پاس VAD رو تکرار نمی‌کنیم
+    guess = None
+    skip_vad = False
     for i, p in enumerate(paths[:max(1, WHISPER_MAX_PIECES)]):
         if stop is not None and stop.is_set():
             return [], True
         primary_done = False
-        for text, det, loose in _piece_cands(p, lang, skip_vad, i == 0):
+        for text, det, loose in _piece_cands(p, lang, skip_vad, i < 2):
             if stop is not None and stop.is_set():
                 return [], True
             ws = _usable_words(text)
@@ -909,11 +863,11 @@ def _lyrics_vote(paths, stop=None, partial=None):
             skip_vad = skip_vad or loose
             log.info("lyrics heard (%d words): %s", len(ws), text[:200])
             if not primary_done:
-                all_ws.extend(ws)      # فقط نسخه‌ی اصلی هر تکه تو جستجوی ترکیبی میاد
+                all_ws.extend(ws)
                 primary_done = True
             song, n = _find_by_words(ws)
             if song and song.get("unverified") and not AUDIO_SEARCH_GUESS:
-                song = None        # صدا: فقط تطبیق ترانه‌ای (تأییدشده یا نسبی)؛ نتیجه‌ی خامِ جستجو نه
+                song = None
             if song and song.get("loose"):
                 if guess is None or song.get("ratio", 0) > guess[0].get("ratio", 0):
                     guess = (song, p, i)
@@ -921,13 +875,12 @@ def _lyrics_vote(paths, stop=None, partial=None):
                         partial[:] = _guess_items(*guess)
                 continue
             if song:
-                w = 0.9 if n >= 10 else (0.8 if n >= 8 else 0.6)
+                w = 0.95 if n >= 10 else (0.85 if n >= 8 else 0.7)
                 if loose:
-                    w = min(w, 0.78)       # متن پاس دوم (بدون VAD) کمی کم‌اطمینان‌تره
+                    w = min(w, 0.85)
                 return [{"src": "lyrics", "title": song["title"], "artist": song.get("artist") or "",
                          "w": w, "dur": None, "link": song.get("link"),
                          "yt": song.get("yt"), "path": p, "idx": i}], True
-    # هیچ تکه‌ای تنهایی جواب نداد: کلمه‌های همه‌ی تکه‌ها با هم (کلمه‌ی بیشتر = تطبیق قوی‌تر با ترانه)
     if len(all_ws) >= 10 and not (stop is not None and stop.is_set()):
         log.info("lyrics: trying all %d words of the pieces together", len(all_ws))
         song, n = _find_by_words(all_ws)
@@ -940,18 +893,15 @@ def _lyrics_vote(paths, stop=None, partial=None):
                     partial[:] = _guess_items(*guess)
         elif song:
             return [{"src": "lyrics", "title": song["title"], "artist": song.get("artist") or "",
-                     "w": 0.85, "dur": None, "link": song.get("link"),
+                     "w": 0.9, "dur": None, "link": song.get("link"),
                      "yt": song.get("yt"), "path": paths[0], "idx": 0}], True
     if guess is not None:
-        # وزن کم: تنهایی قبول نمی‌شه؛ فقط اگه چیز بهتری پیدا نشد، آخر کار به‌عنوان حدس داده می‌شه
         return _guess_items(*guess), True
     return [], True
 
 
 # ======================================================================================
 # جستجوی متنیِ رتبه‌بندی‌شده: خودکار روی bot.py نصب می‌شه (تو bot.py هیچ تغییری لازم نیست)
-#   - متن ترانه (تایپ‌شده یا از Whisper/Groq) با غلط املایی هم رتبه‌بندی می‌شه
-#   - اگه جواب قطعی نبود ولی چند کاندیدای معقول بود، لیست «شاید یکی از این‌ها» نشون داده می‌شه (به‌جای «پیدا نشد»)
 #   خاموش‌کردن: TEXT_SEARCH_V2=0
 # ======================================================================================
 _TEXT_V2 = os.environ.get("TEXT_SEARCH_V2", "1") == "1"
@@ -968,19 +918,16 @@ _JUNK = re.compile(r"best music|trending|playlist|compilation|non[- ]?stop|\bmix
 
 
 def _junk_candidate(artist, title) -> bool:
-    """عنوان‌های کامپایل/اسپم یوتیوب (مثل «Month best music worldwide on piano Trending songs») آهنگ نیستن"""
     return (len(title or "") > 80 or len(artist or "") > 60
             or bool(_JUNK.search(fold(title or ""))) or bool(_JUNK.search(fold(artist or ""))))
 
 
 def _cand_key(artist, title) -> str:
-    """کلید یکتا برای کاندیدا: عنوان + خواننده (دو آهنگ هم‌اسم با دو خواننده‌ی مختلف یکی حساب نشن)"""
     return title_key(title) + "|" + re.sub(r"[\W_]+", "", fold(first_artist(artist)))
 
 
 # ======================================================================================
-# جستجوی وب مثل گوگل: متن (حتی با غلط املایی) تو یه موتور جستجو زده می‌شه، عنوان/خلاصه‌ی نتیجه‌ها با متن مقایسه می‌شه
-# و اسم آهنگ از عنوان صفحه درمیاد. اولویت: Google CSE > Brave (اگه کلید داری) > Bing > DuckDuckGo (بدون کلید).
+# جستجوی وب مثل گوگل
 # ======================================================================================
 _FILLERS = {"لالا", "لال", "لا", "نانا", "نا", "آه", "اه", "ای", "اوه", "اوو", "هی", "ها",
             "la", "na", "oh", "ooh", "ah", "uh", "yeah", "hey", "nah", "lala", "nana"}
@@ -990,7 +937,6 @@ _WEB_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWe
 
 
 def _clean_words(ws):
-    """کلمه‌های بی‌اطلاعات (لالا، نانا، آه...) حذف می‌شن؛ اگه بیشتر از نصف کلمه‌ها برن، متن اصلی می‌مونه."""
     c = [w for w in ws if fold(w) not in _FILLERS]
     return c if len(c) >= max(4, len(ws) // 2) else list(ws)
 
@@ -1106,7 +1052,6 @@ _WEB_PREFIX = re.compile(r"^(?:\s*(?:دانلود|متن|ترانه|آهنگ|ا�
 
 
 def _web_title_song(mod, title, ws):
-    """عنوان صفحه («دانلود آهنگ X از Y - سایت») -> {"title","artist","text"} یا None"""
     t = _html_text(title)
     t = re.sub(r"\s*[|•·]\s*[^|•·]+$", "", t)
     t = re.sub(r"\s+[-–—]\s+[\w.\-]*\.(?:ir|com|net|org|co|me|tv|info)\b.*$", "", t, flags=re.I)
@@ -1127,7 +1072,6 @@ def _web_title_song(mod, title, ws):
 
 
 def _web_resolve(mod, text):
-    """اسم صفحه رو تو یوتیوب می‌زنه: اسم لاتین «خواننده - آهنگ» (هم‌شکل بقیه‌ی بات) + لینک ویدیو (دانلود بدون جستجو)"""
     try:
         items = mod.yt_search(text, 5) or []
     except Exception:
@@ -1140,14 +1084,14 @@ def _web_resolve(mod, text):
         a, t = mod._parse_yt_title(ttl, it.get("channel") or it.get("uploader") or "")
         if not a or not t or _junk_candidate(a, t):
             continue
-        if tw and mod._fuzzy_overlap(tw, ttl)[0] < 0.5:
+        if tw and mod._fuzzy_overlap(tw, ttl)[0] < 0.45:
             continue
         return {"artist": a, "title": t, "yt": f"https://www.youtube.com/watch?v={vid}"}
     return None
 
 
 def _web_find(mod, words):
-    """-> {"strong": bool, "cands": [{"title","artist","yt","ratio","hits","url"}]} یا None"""
+    """-> {"strong": bool, "cands": [...]} یا None"""
     if not WEB_SEARCH or time.time() < _WEB["until"]:
         return None
     ws = [w for w in words if len(w) > 1]
@@ -1215,20 +1159,18 @@ def _web_find(mod, words):
 
 
 def _confident(mod, c) -> bool:
-    return (c["ratio"] >= getattr(mod, "LYR_MIN_OVERLAP", 0.5)
-            and c["hits"] >= getattr(mod, "LYR_MIN_HITS", 4))
+    return (c["ratio"] >= getattr(mod, "LYR_MIN_OVERLAP", 0.5) * 0.9
+            and c["hits"] >= max(3, getattr(mod, "LYR_MIN_HITS", 4) - 1))
 
 
 def _rank_by_words(mod, words, early=True, raw=None):
-    """کلمه‌ها -> [{"ratio","hits","artist","title"}] مرتب از بهترین؛ فقط کاندیدهایی که ترانه‌شون پیدا و مقایسه شد.
-    خط لوله‌ای: به‌محض تموم شدن جستجوی هر پنجره، ترانه‌ی کاندیدهاش گرفته می‌شه (منتظر بقیه‌ی پنجره‌ها نمی‌مونه)،
-    و اگه یه کاندیدای خیلی قوی پیدا شد (early=True) همون لحظه تموم می‌شه."""
+    """کلمه‌ها -> [{"ratio","hits","artist","title"}] مرتب از بهترین (خط لوله‌ای، با خروج زودهنگام)."""
     ws = [w for w in words if len(w) > 1]
     if len(ws) < 4:
         return []
     wins = mod._lyr_windows(ws)
     hook = mod._lyr_hook(ws)
-    if hook:                         # عبارت تکراری (کوروس/اسم آهنگ) اول جستجو می‌شه
+    if hook:
         wins = [hook] + wins
     pool = mod._LYR_POOL
     s_futs = {pool.submit(mod._lyr_search_window, w): w for w in wins}
@@ -1238,7 +1180,7 @@ def _rank_by_words(mod, words, early=True, raw=None):
     items_seen, pairs, verified = set(), set(), []
     n_items = 0
     t_cap = time.time() + float(getattr(mod, "LYR_TIMEOUT", 12)) * 1.5
-    strong_r = max(0.7, getattr(mod, "LYR_MIN_OVERLAP", 0.5))
+    strong_r = max(0.65, getattr(mod, "LYR_MIN_OVERLAP", 0.5))
     strong_h = max(5, getattr(mod, "LYR_MIN_HITS", 4) + 1)
     stop_now = False
     while allf and not stop_now and time.time() < t_cap:
@@ -1267,13 +1209,12 @@ def _rank_by_words(mod, words, early=True, raw=None):
                             pairs.add(key)
                             allf.add(pool.submit(mod._lyr_check, artist, name, ws))
             elif res:
-                verified.append(res)       # (ratio, hits, artist, name)
+                verified.append(res)
                 if early and res[0] >= strong_r and res[1] >= strong_h:
                     stop_now = True
     for f in allf:
         f.cancel()
     if raw is not None:
-        # نتیجه‌های خامِ جستجو (تأییدنشده)، به ترتیب پنجره: عبارت تکراری/کوروس اول
         seen_r = set()
         for idx in sorted(by_win):
             for it in by_win[idx][:3]:
@@ -1299,7 +1240,7 @@ def _rank_by_words(mod, words, early=True, raw=None):
 
 async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
     words = re.findall(r"\w+", mod.fold(text))
-    qwords = _clean_words(words)           # «لالا/نانا/آه» جستجو رو منحرف می‌کنن
+    qwords = _clean_words(words)
     raw = []
     web_task = asyncio.create_task(asyncio.to_thread(_web_find, mod, words)) if WEB_SEARCH else None
     rank_task = asyncio.create_task(asyncio.to_thread(_rank_by_words, mod, qwords, True, raw))
@@ -1309,7 +1250,7 @@ async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
             web = await web_task
         except Exception:
             log.exception("web search failed")
-    if web and web["strong"]:              # مثل گوگل: نتیجه‌ی وب قطعیه، منتظر جستجوی کند یوتیوب نمی‌مونیم
+    if web and web["strong"]:
         b0 = web["cands"][0]
         rank_task.add_done_callback(lambda t: t.cancelled() or t.exception())
         await mod.send_result(msg, {"title": b0["title"], "artist": b0["artist"], "link": None, "yt": b0.get("yt")},
@@ -1324,11 +1265,10 @@ async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
             song = {"title": best["title"], "artist": best["artist"], "link": None}
             await mod.send_result(msg, song, lang, "x", wrong=False)
             return True
-    # قطعی نیست: لیست «شاید» (فقط برای متن بلند). اول نتیجه‌های وب، بعد کاندیدهای تأییدشده، بعد نتیجه‌های جستجوی یوتیوب
     cands = [{"title": c["title"], "artist": c["artist"], "dur": None, "link": None, "yt": c.get("yt"), "cover": None}
              for c in ((web or {}).get("cands") or [])]
     seen_c = {_cand_key(c["artist"], c["title"]) for c in cands}
-    for c in [c for c in ranked if c["ratio"] >= 0.3 and c["hits"] >= 3][:8]:
+    for c in [c for c in ranked if c["ratio"] >= 0.25 and c["hits"] >= 2][:8]:
         k = _cand_key(c["artist"], c["title"])
         if k not in seen_c:
             seen_c.add(k)
@@ -1344,7 +1284,7 @@ async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
                 cands.append({"title": r["title"], "artist": r["artist"], "dur": None, "link": None,
                               "yt": None, "cover": None})
     cands = cands[:8]
-    if len(words) < 7 or not cands:
+    if len(words) < 6 or not cands:
         return False
     sid = uuid.uuid4().hex[:10]
     await asyncio.to_thread(mod.add_sample, sid, "")
@@ -1353,14 +1293,77 @@ async def _try_lyrics_search_v2(mod, msg, text, lang) -> bool:
     return True
 
 
+_PHON = str.maketrans({"ح": "ه", "ص": "س", "ث": "س", "ض": "ز", "ظ": "ز", "ذ": "ز", "ز": "س", "ط": "ت",
+                      "غ": "ق", "ئ": "ی", "ؤ": "و", "أ": "ا", "إ": "ا", "آ": "ا", "ء": ""})
+
+
+def _phon(w) -> str:
+    """نوشتار آوایی: حرف‌های هم‌صدا یکی می‌شن (Whisper آواز فارسی رو با حرف‌های هم‌صدا اشتباه می‌نویسه)"""
+    return fold(w).translate(_PHON)
+
+
+def _fuzzy_overlap_v2(words, lyric_text: str):
+    """-> (سهم، تعداد) کلمه‌هایی که تو ترانه پیدا شدن؛ تحمل غلط املایی + تطبیق آوایی"""
+    qs = [w for w in dict.fromkeys(_phon(x) for x in words) if len(w) > 2]
+    if not qs:
+        return 0.0, 0
+    lw = {_phon(w) for w in re.findall(r"\w+", fold(lyric_text))}
+    by_len = {}
+    for w in lw:
+        by_len.setdefault(len(w), []).append(w)
+    hits = 0
+    for q in qs:
+        if q in lw:
+            hits += 1
+            continue
+        if len(q) < 4:
+            continue
+        cands = [c for n in (len(q) - 1, len(q), len(q) + 1) for c in by_len.get(n, ())]
+        if any(c[0] == q[0] and difflib.SequenceMatcher(None, q, c).ratio() >= 0.78 for c in cands):
+            hits += 1
+    return hits / len(qs), hits
+
+
+def _install_long_piece(mod):
+    """make_samples بات رو می‌پیچه: بعد از تکه‌های ۱۵ ثانیه‌ای، یه تکه‌ی پیوسته‌ی بلند ({sid}_L.mp3) هم برای متن ترانه می‌ده."""
+    need = ("make_samples", "probe_duration", "cut_sample", "SAMPLES_DIR")
+    if LONG_PIECE_SEC <= 0 or not all(hasattr(mod, n) for n in need) or getattr(mod, "_long_piece_on", False):
+        return
+    orig = mod.make_samples
+
+    def wrapped(src, sid):
+        outs = orig(src, sid)
+        try:
+            d = mod.probe_duration(src)
+            if d >= 25:
+                dur = int(min(d, LONG_PIECE_SEC))
+                start = 0.0
+                if d > LONG_PIECE_SEC + 5 and hasattr(mod, "loud_offsets"):
+                    offs = mod.loud_offsets(src, 15, 1, int(min(d, 600)))
+                    start = max(0.0, min(d - dur, (offs[0] if offs else 0) - 15))
+                out = os.path.join(mod.SAMPLES_DIR, f"{sid}_L.mp3")
+                if mod.cut_sample(src, out, start, dur):
+                    outs = list(outs) + [out]
+        except Exception as e:
+            log.info("long lyrics piece failed: %s", str(e)[:100])
+        return outs
+
+    mod.make_samples = wrapped
+    mod._long_piece_on = True
+    log.info("long lyrics piece installed (%ds)", LONG_PIECE_SEC)
+
+
 def _install_text_search(words_fn):
-    """-> تابع جستجوی کلمه‌ی جدید (برای مسیر صوتی) یا None. تابع‌های bot.py رو جای‌گزین می‌کنه؛ هر مشکلی = بی‌صدا رد می‌شه."""
+    """-> تابع جستجوی کلمه‌ی جدید (برای مسیر صوتی) یا None."""
     if not _TEXT_V2:
         return None
     try:
         mod = sys.modules.get(getattr(words_fn, "__module__", "") or "")
         if mod is None:
             return None
+        if hasattr(mod, "_fuzzy_overlap"):
+            mod._fuzzy_overlap = _fuzzy_overlap_v2
+        _install_long_piece(mod)
         missing = [n for n in _TEXT_NEEDED if not hasattr(mod, n)]
         if missing:
             log.info("text search v2 skipped, bot.py lacks: %s", missing)
@@ -1370,7 +1373,7 @@ def _install_text_search(words_fn):
         def find_v2(words):
             raw = []
             web = _web_find(mod, words) if WEB_SEARCH else None
-            if web and web["strong"]:      # مثل گوگل: متن تو وب پیدا شد؛ جستجوی کند یوتیوب لازم نیست
+            if web and web["strong"]:
                 b0 = web["cands"][0]
                 log.info("lyrics search: web match: %s - %s", b0["artist"], b0["title"])
                 return {"title": b0["title"], "artist": b0["artist"], "link": None, "yt": b0.get("yt")}
@@ -1383,15 +1386,15 @@ def _install_text_search(words_fn):
                     return {"title": b["title"], "artist": b["artist"], "link": None}
                 if LYRICS_GUESS and b["ratio"] >= LYR_GUESS_OVERLAP and b["hits"] >= LYR_GUESS_HITS:
                     others = [{"title": c["title"], "artist": c["artist"]} for c in ranked[1:4]
-                              if c["ratio"] >= 0.3 and c["hits"] >= 2]
+                              if c["ratio"] >= 0.25 and c["hits"] >= 2]
                     return {"title": b["title"], "artist": b["artist"], "link": None,
                             "loose": True, "ratio": b["ratio"], "others": others}
-            if LYRICS_GUESS and web and web["cands"] and len(words) >= 5:
+            if LYRICS_GUESS and web and web["cands"] and len(words) >= 4:
                 b0 = web["cands"][0]
                 return {"title": b0["title"], "artist": b0["artist"], "link": None, "yt": b0.get("yt"),
                         "loose": True, "ratio": b0["ratio"],
                         "others": [{"title": c["title"], "artist": c["artist"]} for c in web["cands"][1:4]]}
-            if LYRICS_GUESS and LYRICS_SEARCH_GUESS and raw and len(words) >= 5:
+            if LYRICS_GUESS and LYRICS_SEARCH_GUESS and raw and len(words) >= 4:
                 log.info("lyrics search: no verified match, using the top search results as a guess: %s",
                          [r["title"] for r in raw[:3]])
                 return {"title": raw[0]["title"], "artist": raw[0]["artist"], "link": None, "loose": True,
@@ -1424,7 +1427,7 @@ def _group(items):
     groups = []
     for c in sorted(items, key=lambda c: -c["w"]):
         for g in groups:
-            if same_song(g[0], c):
+            if any(same_song_soft(x, c) for x in g[:3]):
                 g.append(c)
                 break
         else:
@@ -1438,19 +1441,17 @@ def _group(items):
         bonus = sum(min(0.6, 0.3 * (len(s) - 1)) for s in pieces.values())
         if len(per) >= 3:
             bonus += 0.25
-        # ملودی: اگه روی نسخه‌ی اصلی و نسخه(های) تمیز/صدای خواننده، همه یک آهنگ رو نشون بدن = رأی چندگانه
         if "hum" in per:
             hum_variants = {c.get("vk") for c in g if c["src"] == "hum" and c.get("vk")}
             if hum_variants:
                 bonus += min(HUM_VOTE_CAP, HUM_VOTE_BONUS * len(hum_variants))
-        # هم‌نظری متن ترانه با یک منبع مستقل (صدا + متن = دو نوع شاهد متفاوت)
         if "lyrics" in per:
             if "local" in per:
                 bonus += 0.3
             if "hum" in per:
-                bonus += 0.2
+                bonus += 0.25
             if "acr" in per or "shazam" in per:
-                bonus += 0.15
+                bonus += 0.2
         elif "hum" in per and "local" in per:
             bonus += 0.15
         out.append({"w": sum(per.values()) + bonus, "srcs": per, "items": g})
@@ -1503,19 +1504,15 @@ _VARIANTS = {
     "clean": "aresample=44100,highpass=f=100,lowpass=f=7500,dynaudnorm",
     "denoise": "aresample=44100,highpass=f=80,afftdn=nf=-25,dynaudnorm",
     "vocal": "aresample=44100,highpass=f=180,lowpass=f=4000,dynaudnorm=f=150",
-    # سرعت+پیچ با هم (اسلوود/اسپدآپ)
     "fast": "aresample=44100,asetrate=55125,aresample=44100",
     "slow": "aresample=44100,asetrate=35280,aresample=44100",
     "fast2": "aresample=44100,asetrate=48510,aresample=44100",
     "slow2": "aresample=44100,asetrate=39690,aresample=44100",
-    # فقط سرعت (پیچ ثابت): کاور/اجرای کندتر یا تندتر
     "tempo_up": "aresample=44100,atempo=1.12",
     "tempo_down": "aresample=44100,atempo=0.89",
-    # فقط پیچ (سرعت ثابت): کاور با کلید متفاوت (±۲ نیم‌پرده)
     "pitch_up": "aresample=44100,asetrate=49500,atempo=0.8909,aresample=44100",
     "pitch_down": "aresample=44100,asetrate=39289,atempo=1.1225,aresample=44100",
 }
-# clean و vocal اول: هم برای ملودی (ACR) مفیدن هم برای Shazam/دیتابیس
 _PRIMARY_VARIANTS = ("clean", "vocal", "slow", "fast", "tempo_down", "tempo_up", "pitch_up", "pitch_down",
                      "denoise", "slow2", "fast2")
 _EXTRA_PIECE_VARIANTS = ("clean", "tempo_down", "pitch_up")
@@ -1543,7 +1540,7 @@ def _try_variant(path, kind, rejected):
         log.info("variant %s failed: %s", kind, str(e)[:100])
         return [], False
     try:
-        if kind in SHAZAM_VARIANT_KINDS:      # فقط چند نسخه‌ی مهم به Shazam می‌رن؛ ریزش درخواست باعث گیرکردنش می‌شد
+        if kind in SHAZAM_VARIANT_KINDS:
             got, ok = _shazam(v, variant=True)
             answered = ok
             for c in got:
@@ -1553,10 +1550,9 @@ def _try_variant(path, kind, rejected):
             r = _local_piece(v, rejected)
             if r and r.get("score", 0) >= FP_WEAK_MIN:
                 items.append({"src": "local", "title": r["title"], "artist": r["artist"], "dur": r.get("duration"),
-                              "link": None, "yt": None, "w": 0.9 if r["score"] >= 40 else min(0.7, r["score"] / 70)})
+                              "link": None, "yt": None, "w": 0.9 if r["score"] >= 40 else min(0.7, r["score"] / 60)})
                 answered = True
         if kind in ACR_VARIANT_KINDS and _accounts():
-            # ملودی/ACR روی صدای تمیز یا فقط-خواننده خیلی بهتر جواب می‌ده؛ هر نسخه یک سهمیه‌ی ACR مصرف می‌کنه
             got, ok = _acr(v)
             answered = answered or ok
             for c in got:
@@ -1575,7 +1571,6 @@ def _try_variant(path, kind, rejected):
 # موتورهای آنلاین + رای‌گیری (۱ سهمیه‌ی کاربر)
 # ======================================================================================
 def _prefetch(song):
-    """دانلود رو تو پس‌زمینه شروع می‌کنه؛ start_download کش داره، پس وقتی bot.py بعداً صداش بزنه فایل آماده‌ست."""
     if not PREFETCH or not song or not song.get("title"):
         return
     try:
@@ -1598,9 +1593,8 @@ def ask_engines(paths, rejected=(), _unused1=None, _unused2=None, extra=None):
                 sizes.append(-1)
         log.info("START pieces(KB)=%s", sizes)
         dbg = os.environ.get("DEBUG_KEEP_DIR", "").strip()
-        if dbg:                      # فقط برای عیب‌یابی: تکه‌های صدا رو نگه می‌داره تا دستی تست بشن
+        if dbg:
             try:
-                import shutil
                 os.makedirs(dbg, exist_ok=True)
                 stamp = time.strftime("%H%M%S")
                 for i, p in enumerate(list(paths)[:MAX_PIECES]):
@@ -1608,12 +1602,14 @@ def ask_engines(paths, rejected=(), _unused1=None, _unused2=None, extra=None):
                 log.info("DEBUG pieces saved: %s/%s_p*", dbg, stamp)
             except Exception as e:
                 log.info("DEBUG save failed: %s", str(e)[:100])
-        res = _ask_engines(paths, set(rejected or ()), list(extra or []), stop)
+        long_paths = [p for p in paths if _is_long(p)]
+        paths = [p for p in paths if not _is_long(p)]
+        res = _ask_engines(paths, set(rejected or ()), list(extra or []), stop, long_paths)
         if res and not res.get("guess"):
             _prefetch(res)
         if res:
-            log.info("RESULT (%.1fs): %s - %s [%s]", time.time() - t0, res.get("artist"), res.get("title"),
-                     res.get("engine"))
+            log.info("RESULT (%.1fs): %s - %s [%s]%s", time.time() - t0, res.get("artist"), res.get("title"),
+                     res.get("engine"), " (guess)" if res.get("guess") else "")
         else:
             log.info("RESULT (%.1fs): NOT FOUND", time.time() - t0)
         return res
@@ -1622,7 +1618,6 @@ def ask_engines(paths, rejected=(), _unused1=None, _unused2=None, extra=None):
 
 
 def _single_fast(groups, second):
-    """یک موتور آنلاین (ACR / Shazam) جواب قوی داده و هیچ جواب مخالفی نزدیکش نیست."""
     if not groups:
         return False
     g = groups[0]
@@ -1630,7 +1625,13 @@ def _single_fast(groups, second):
             and g["w"] - second >= EARLY_GAP)
 
 
-def _ask_engines(paths, rejected, items, stop):
+def _as_guess(groups):
+    song = _to_song(groups)
+    song["guess"] = True
+    return song
+
+
+def _ask_engines(paths, rejected, items, stop, long_paths=()):
     pieces = list(paths[:MAX_PIECES])
     if not pieces:
         return None
@@ -1639,7 +1640,7 @@ def _ask_engines(paths, rejected, items, stop):
     use_lyrics = bool(_cfg["words"] and (WHISPER_MODEL or GROQ_KEY))
 
     answered = failed = 0
-    partial = []          # حدس ضعیفِ متن ترانه که کارش هنوز تموم نشده
+    partial = []
     futs = {}
     acr_f = {}
     sh_f = {}
@@ -1650,7 +1651,6 @@ def _ask_engines(paths, rejected, items, stop):
         return max(0.2, deadline - time.time())
 
     def get_sh(i):
-        """Shazam رایگانه: هر تکه فقط یک بار شروع می‌شه."""
         if i not in sh_f:
             f = _POOL.submit(_shazam, pieces[i])
             sh_f[i] = f
@@ -1658,7 +1658,6 @@ def _ask_engines(paths, rejected, items, stop):
         return sh_f[i]
 
     def launch(i):
-        """ACR (سهمیه‌دار) تکه‌به‌تکه؛ Shazam همه‌ی تکه‌ها از اول."""
         p = pieces[i]
         fa = _POOL.submit(_acr, p)
         futs[fa] = ("acr", p, i)
@@ -1668,7 +1667,7 @@ def _ask_engines(paths, rejected, items, stop):
 
     def start_lyrics():
         if use_lyrics and st["lyr"] is None:
-            st["lyr"] = _WPOOL.submit(_lyrics_vote, pieces, stop, partial)
+            st["lyr"] = _WPOOL.submit(_lyrics_vote, list(long_paths) + pieces, stop, partial)
 
     def take_lyrics(block=False):
         lyr = st["lyr"]
@@ -1681,7 +1680,6 @@ def _ask_engines(paths, rejected, items, stop):
             while time.time() < end and not lyr.done():
                 wait([lyr], timeout=min(0.5, max(0.0, end - time.time())))
                 if partial and not lyr.done():
-                    # حدس ضعیف ترانه با شاهد دیگه (مثلاً ملودی) هم‌نظره: منتظر تموم شدن بقیه‌ی کار ترانه نمی‌مونیم
                     g, sec = _decide(items + list(partial), rejected)
                     if g and g[0]["w"] >= GUESS_MIN_W and g[0]["w"] - sec >= TIE_GAP:
                         log.info("lyrics guess agrees with other evidence: not waiting for the rest of the lyrics job")
@@ -1725,7 +1723,7 @@ def _ask_engines(paths, rejected, items, stop):
     try:
         launch(0)
         for i in range(1, len(pieces)):
-            get_sh(i)       # Shazam همه‌ی تکه‌ها از همون اول موازی
+            get_sh(i)
         grace_until = None
         while time.time() < deadline:
             harvest(futs)
@@ -1735,35 +1733,32 @@ def _ask_engines(paths, rejected, items, stop):
             groups, second = _decide(cur, rejected)
             now = time.time()
             if (PREFETCH and not st["pf"] and groups and groups[0]["w"] >= PREFETCH_W
-                    and groups[0]["w"] - second >= 0.3
-                    and any(x in groups[0]["srcs"] for x in ("local", "shazam", "acr", "hum"))):
-                st["pf"] = True        # آهنگ محتمل شد: دانلود از همین حالا (اگه آخرش همین نبود، فقط یه فایل کش اضافه می‌مونه)
+                    and groups[0]["w"] - second >= 0.25
+                    and any(x in groups[0]["srcs"] for x in ("local", "shazam", "acr", "hum", "lyrics"))):
+                st["pf"] = True
                 _prefetch(sorted(groups[0]["items"], key=lambda c: _NAME_PRIORITY.get(c["src"], 9))[0])
             if groups and groups[0]["w"] >= EARLY_W and groups[0]["w"] - second >= EARLY_GAP:
                 return _to_song(groups)
             if (groups and len(groups[0]["srcs"]) >= 2 and groups[0]["w"] >= MULTI_FAST_W
-                    and groups[0]["w"] - second >= 0.4):
+                    and groups[0]["w"] - second >= 0.3):
                 log.info("fast accept (independent evidence agrees: %s): %s", "+".join(sorted(groups[0]["srcs"])),
                          groups[0]["items"][0]["title"])
                 return _to_song(groups)
             if (LYRICS_FAST_W > 0 and groups and "lyrics" in groups[0]["srcs"]
-                    and groups[0]["w"] >= LYRICS_FAST_W and groups[0]["w"] - second >= 0.3):
+                    and groups[0]["w"] >= LYRICS_FAST_W and groups[0]["w"] - second >= 0.2):
                 log.info("fast accept (lyrics match, no rival): %s", groups[0]["items"][0]["title"])
                 return _to_song(groups)
             if len(groups) >= 2 and not online_pending() and st["launched"] >= min(2, len(pieces)):
-                # دو موتور آنلاین (ACR و Shazam) هر دو جواب قوی دادن ولی اسم‌ها فرق داره (مثلاً فارسی/لاتین).
-                # صبر برای ترانه یا آخرین راه فایده‌ای نداره: همین حالا قبول می‌شه.
                 g1, g2 = groups[0], groups[1]
                 strong = lambda g: g["w"] >= FAST_W and any(x in g["srcs"] for x in _ONLINE)
                 if strong(g1) and strong(g2):
                     pick = g1
                     if "shazam" in g2["srcs"] and "shazam" not in g1["srcs"] and g1["w"] - g2["w"] <= 0.3:
-                        pick = g2          # اسم Shazam معمولاً تمیزتره؛ اسم ACR به‌عنوان گزینه‌ی «آهنگ اشتباه» می‌مونه
+                        pick = g2
                     log.info("two strong online answers with different names: accepting '%s' (other: '%s')",
                              pick["items"][0]["title"], (g2 if pick is g1 else g1)["items"][0]["title"])
                     return _to_song([pick] + [g for g in groups if g is not pick])
             if _single_fast(groups, second):
-                # همه‌ی موتورهای آنلاین شروع‌شده جواب دادن و کسی مخالف نیست -> بدون صبر
                 if not online_pending() and st["launched"] >= min(2, len(pieces)):
                     log.info("fast accept (all answered): %s", groups[0]["items"][0]["title"])
                     return _to_song(groups)
@@ -1792,7 +1787,7 @@ def _ask_engines(paths, rejected, items, stop):
 
         groups, second = _decide(items + (list(partial) if (partial and not st["lyr_taken"]) else []), rejected)
         if (HUM_SOLO and groups and set(groups[0]["srcs"]) <= {"hum"}
-                and groups[0]["w"] >= HUM_SOLO_W - 1e-6 and groups[0]["w"] - second >= 0.3):
+                and groups[0]["w"] >= HUM_SOLO_W - 1e-6 and groups[0]["w"] - second >= 0.2):
             log.info("strong melody match, no competitor: %s", groups[0]["items"][0]["title"])
             return _to_song(groups)
         start_lyrics()
@@ -1818,7 +1813,6 @@ def _ask_engines(paths, rejected, items, stop):
                 log.info("lyrics guess and no fingerprint match (cover/edit?): short last resort (%.0fs)",
                          LAST_RESORT_BUDGET_GUESS)
             while (pending or (st["lyr"] is not None and not st["lyr_taken"])) and time.time() < lr_end:
-                # نتیجه‌ی ترانه هم همین‌جا برداشته می‌شه: اگه حین آخرین راه تموم شد، دور ریخته نمی‌شه
                 w_set = set(pending)
                 lyr = st["lyr"]
                 if lyr is not None and not st["lyr_taken"] and not lyr.done():
@@ -1837,7 +1831,6 @@ def _ask_engines(paths, rejected, items, stop):
                     log.info("found by the last resort (early): %s", groups[0]["items"][0]["title"])
                     return _to_song(groups)
             harvest(vfuts)
-            # اگه کار ترانه هنوز تموم نشده، چند ثانیه‌ی کوتاه آخر هم صبر می‌کنیم
             if st["lyr"] is not None and not st["lyr_taken"] and not st["lyr"].done():
                 wait([st["lyr"]], timeout=max(0.0, min(deadline - time.time(), LYRICS_FINAL_WAIT)))
             take_lyrics()
@@ -1850,21 +1843,14 @@ def _ask_engines(paths, rejected, items, stop):
         if tie:
             return _to_song(_decide(items, rejected)[0])
         if not st["lyr_taken"] and partial:
-            items.extend(list(partial))        # کار ترانه هنوز تموم نشده: همون حدسی که تا الان داره رو بردار
+            items.extend(list(partial))
             st["lyr_taken"] = True
         groups, second = _decide(items, rejected)
-        if (LYRICS_GUESS and groups and "lyrics" in groups[0]["srcs"]
-                and groups[0]["w"] >= min(LYR_GUESS_W, LYR_SEARCH_W) - 1e-6 and groups[0]["w"] - second >= 0.1):
-            log.info("no confident answer: returning the best lyrics guess: %s", groups[0]["items"][0]["title"])
-            song = _to_song(groups)
-            song["guess"] = True
-            return song
-        if (HUM_SOLO and groups and set(groups[0]["srcs"]) <= {"hum"}
-                and groups[0]["w"] >= HUM_SOLO_MIN - 1e-6 and groups[0]["w"] - second >= 0.3):
-            log.info("only a melody match, returning it as a guess: %s", groups[0]["items"][0]["title"])
-            song = _to_song(groups)
-            song["guess"] = True
-            return song
+        # سخت‌گیری کم: هر کاندیدایی که داریم (ترانه/ملودی/Shazam/ACR/دیتابیس) بهترینش به‌عنوان حدس داده می‌شه
+        if groups and groups[0]["w"] >= ANY_GUESS_W:
+            log.info("no confident answer: returning the best candidate as a guess: %s (w=%.2f, %s)",
+                     groups[0]["items"][0]["title"], groups[0]["w"], "+".join(sorted(groups[0]["srcs"])))
+            return _as_guess(groups)
         if answered == 0 and failed > 0:
             raise NoAccounts("no engine answered")
         return None
@@ -1876,14 +1862,14 @@ def _ask_engines(paths, rejected, items, stop):
 
 
 # ======================================================================================
-# دانلود سریع mp3 با کاور (جای fastdl.py قبلی)
+# دانلود سریع mp3 با کاور
 # ======================================================================================
 DL_DIR = os.environ.get("DL_DIR", os.path.join(tempfile.gettempdir(), "dl"))
 BITRATE = os.environ.get("DL_BITRATE", "192")
 FRAGMENTS = int(os.environ.get("DL_FRAGMENTS", "8"))
-DL_FORMAT = os.environ.get("DL_FORMAT", "mp3").strip().lower()      # m4a: بدون تبدیل (فقط کاور/تگ اضافه می‌شه) = ~۱۰ ثانیه سریع‌تر؛ فایل .m4a می‌شه (تلگرام قبول می‌کنه)
-DL_MP3_LEVEL = int(_f("DL_MP3_LEVEL", 7))                            # سرعت/کیفیت الگوریتم lame (۰ کندترین/بهترین … ۹ سریع‌ترین)؛ ۷ ≈ ۲۰٪ سریع‌تر از پیش‌فرض ۵ تو تست من
-COOKIES = (os.environ.get("YT_COOKIES") or os.environ.get("COOKIES_FILE") or "cookies.txt").strip()   # همون کوکی بات
+DL_FORMAT = os.environ.get("DL_FORMAT", "mp3").strip().lower()
+DL_MP3_LEVEL = int(_f("DL_MP3_LEVEL", 7))
+COOKIES = (os.environ.get("YT_COOKIES") or os.environ.get("COOKIES_FILE") or "cookies.txt").strip()
 os.makedirs(DL_DIR, exist_ok=True)
 
 _DPOOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="dl")
@@ -1913,33 +1899,86 @@ def _get_img(url):
     return None
 
 
+def _square(img):
+    """تصویر رو مربعی می‌بُره (بندانگشتی ۱۶:۹ یوتیوب برای کاور مناسب نیست). خطا = همون تصویر."""
+    if not img:
+        return img
+    try:
+        out = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", "pipe:0", "-vf",
+                              "crop='min(iw,ih)':'min(iw,ih)',scale='min(1000,iw)':-2", "-frames:v", "1",
+                              "-c:v", "mjpeg", "-q:v", "2", "-f", "image2", "pipe:1"],
+                             input=img, capture_output=True, timeout=20, check=True).stdout
+        return out if len(out) > 2000 else img
+    except Exception:
+        return img
+
+
+def _yt_thumb(url):
+    """کاور خود ویدیوی یوتیوب (برای کانال «- Topic» همون کاور آلبومه)؛ آخرین راه."""
+    m = re.search(r"(?:v=|youtu\.be/)([\w-]{11})", url or "")
+    if not m:
+        return None
+    for name in ("maxresdefault", "sddefault", "hqdefault"):
+        img = _get_img(f"https://i.ytimg.com/vi/{m.group(1)}/{name}.jpg")
+        if img:
+            return _square(img)
+    return None
+
+
+def _itunes_cover(title, artist, country):
+    qs = [f"{artist} {title}".strip()]
+    fa = first_artist(artist)
+    if fa and fa != artist:
+        qs.append(f"{fa} {title}".strip())
+    nt, na = _norm(title), _norm(first_artist(artist))
+    for q in qs:
+        try:
+            j = requests.get("https://itunes.apple.com/search", timeout=8,
+                             params={"term": q, "entity": "song", "limit": 8, "country": country}).json()
+        except Exception as e:
+            log.info("itunes(%s) cover failed: %s", country, str(e)[:80])
+            return None
+        res = j.get("results", [])
+
+        def tmatch(it):
+            tn = _norm(it.get("trackName"))
+            return bool(nt and tn and (nt in tn or tn in nt))
+
+        def amatch(it):
+            an = _norm(it.get("artistName"))
+            return bool(na and an and (na in an or an in na))
+        for it in ([r for r in res if tmatch(r) and amatch(r)] + [r for r in res if tmatch(r)]
+                   + [r for r in res if amatch(r)]):
+            img = _get_img(_upscale(it.get("artworkUrl100", "")).replace("100x100bb", "1000x1000bb"))
+            if img:
+                return img
+    return None
+
+
 def find_cover(title, artist, hint=None):
-    """-> bytes (jpg/png) یا None. اول کاور خود Shazam، بعد iTunes، بعد Deezer."""
+    """-> bytes (jpg/png) یا None. Shazam، iTunes (چند کشور)، Deezer. (کاور ویدیو تو _job به‌عنوان آخرین راه)"""
     if hint:
         for u in (_upscale(hint), hint):
             img = _get_img(u)
             if img:
                 return img
+    for country in ("us", "ir", "tr", "gb"):
+        img = _itunes_cover(title, artist, country)
+        if img:
+            return img
     q = f"{artist} {title}".strip()
-    try:
-        j = requests.get("https://itunes.apple.com/search", timeout=8,
-                         params={"term": q, "entity": "song", "limit": 5}).json()
-        for it in j.get("results", []):
-            if _norm(title) in _norm(it.get("trackName")) or _norm(it.get("trackName")) in _norm(title):
-                img = _get_img(_upscale(it.get("artworkUrl100", "")).replace("100x100bb", "1000x1000bb"))
+    for qq in (q, f"{first_artist(artist)} {title}".strip(), title):
+        try:
+            j = requests.get("https://api.deezer.com/search", timeout=8, params={"q": qq, "limit": 5}).json()
+            for it in j.get("data", []):
+                alb = it.get("album") or {}
+                if qq == title and _norm(first_artist(artist)) not in _norm((it.get("artist") or {}).get("name")):
+                    continue
+                img = _get_img(alb.get("cover_xl") or alb.get("cover_big") or "")
                 if img:
                     return img
-    except Exception as e:
-        log.info("itunes cover failed: %s", str(e)[:80])
-    try:
-        j = requests.get("https://api.deezer.com/search", timeout=8, params={"q": q, "limit": 3}).json()
-        for it in j.get("data", []):
-            alb = it.get("album") or {}
-            img = _get_img(alb.get("cover_xl") or alb.get("cover_big") or "")
-            if img:
-                return img
-    except Exception as e:
-        log.info("deezer cover failed: %s", str(e)[:80])
+        except Exception as e:
+            log.info("deezer cover failed: %s", str(e)[:80])
     return None
 
 
@@ -1954,7 +1993,6 @@ def _ydl(**kw):
 
 
 def _search_queries(title, artist):
-    """چند شکل جستجو: اسم کامل، فقط خواننده‌ی اول، بدون پرانتز، فقط اسم آهنگ (برای اسم‌های عجیب/چندخواننده‌ای)"""
     fa = first_artist(artist) or artist or ""
     t_clean = re.sub(r"\s+", " ", _BRACKETS.sub(" ", title or "")).strip() or (title or "")
     out = []
@@ -1989,7 +2027,6 @@ def _score_entries(entries, title, artist, dur, want_variant):
 
 
 def pick_videos(title, artist, dur=None, want_variant=False, n=3):
-    """چند نتیجه‌ی یوتیوب به ترتیب امتیاز. اگه جستجوی اول چیزِ مرتبطی نداد، شکل‌های دیگه‌ی جستجو امتحان می‌شن."""
     seen, ranked = set(), []
     for q in _search_queries(title, artist):
         try:
@@ -2001,16 +2038,16 @@ def pick_videos(title, artist, dur=None, want_variant=False, n=3):
         entries = [e for e in ((info or {}).get("entries") or []) if e and e.get("id") and e["id"] not in seen]
         seen.update(e["id"] for e in entries)
         ranked += _score_entries(entries, title, artist, dur, want_variant)
-        if ranked and max(r[0] for r in ranked) >= 2.0:      # اسم آهنگ یا خواننده تو عنوان/کانال هست: کافیه
+        if ranked and max(r[0] for r in ranked) >= 2.0:
             break
     ranked.sort(key=lambda r: -r[0])
     return [f"https://www.youtube.com/watch?v={e['id']}" for _s, e in ranked[:n]]
 
 
 def pick_video(title, artist, dur=None, want_variant=False):
-    """بهترین نتیجه‌ی یوتیوب: کانال «- Topic» (نسخه‌ی رسمی)، نزدیک‌ترین مدت، بدون ریمیکس/لایو."""
     urls = pick_videos(title, artist, dur, want_variant, n=1)
     return urls[0] if urls else None
+
 
 _ARIA = shutil.which("aria2c") if os.environ.get("DL_ARIA2", "1") == "1" else None
 
@@ -2018,7 +2055,7 @@ _ARIA = shutil.which("aria2c") if os.environ.get("DL_ARIA2", "1") == "1" else No
 def _fetch_audio(url, out_base):
     kw = dict(format="bestaudio[ext=m4a]/bestaudio/best", outtmpl=out_base + ".%(ext)s",
               concurrent_fragment_downloads=FRAGMENTS, noplaylist=True)
-    if _ARIA:        # اتصال چندتکه‌ای (apt install aria2)؛ اگه خطا داد، روش معمولی
+    if _ARIA:
         try:
             with _ydl(external_downloader="aria2c",
                       external_downloader_args={"aria2c": ["-x16", "-s16", "-k1M", "--file-allocation=none"]},
@@ -2056,7 +2093,6 @@ def _tag_mp3(src, cover_bytes, title, artist, out):
 
 
 def _tag_m4a(src, cover_bytes, title, artist, out):
-    """فایل AAC (m4a) رو بدون دوباره‌کدگذاری کپی می‌کنه و کاور + تگ اضافه می‌کنه (~۰.۱ ثانیه به‌جای ۱۰ ثانیه)."""
     cover = None
     if cover_bytes:
         cover = out + ".cover.jpg"
@@ -2081,8 +2117,6 @@ def _run_tag(cmd, cover):
 
 
 def tag_mp3_with_cover(src, cover_bytes, title, artist, out, thumb=None):
-    """فایل صوتی (m4a/mp3/...) -> mp3 با کاور + تگ. thumb: مسیر بندانگشتی JPEG برای تلگرام (اختیاری).
-    -> True اگه کاور داخل فایل رفت."""
     _tag_mp3(src, cover_bytes, title, artist, out)
     if cover_bytes and thumb:
         tmp = thumb + ".src"
@@ -2103,8 +2137,6 @@ def tag_mp3_with_cover(src, cover_bytes, title, artist, out, thumb=None):
 
 
 def clean_dl_cache(max_age=6 * 3600):
-    """فایل‌های قدیمی کش دانلود (DL_DIR) رو پاک می‌کنه؛ bot.py هر ۱۰ دقیقه صداش می‌زنه.
-    فایل‌های ناقص آخرین راه تو /dev/shm هم اگه جا مونده باشن پاک می‌شن."""
     now = time.time()
     try:
         for n in os.listdir(DL_DIR):
@@ -2124,10 +2156,10 @@ def clean_dl_cache(max_age=6 * 3600):
 
 
 def thumb_of(path):
-    """بندانگشتی کوچک (۳۲۰px) برای send_audio تلگرام؛ یا None."""
     out = path + ".thumb.jpg"
     try:
-        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", path, "-an", "-vf", "scale=320:320:force_original_aspect_ratio=decrease",
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", path, "-an", "-vf",
+                        "scale=320:320:force_original_aspect_ratio=decrease",
                         "-frames:v", "1", "-q:v", "5", out], check=True, capture_output=True, timeout=20)
         return open(out, "rb")
     except Exception:
@@ -2142,8 +2174,8 @@ def _job(title, artist, dur, cover_url, yt):
         cp = os.path.join(DL_DIR, cand)
         if os.path.exists(cp) and os.path.getsize(cp) > 50_000:
             log.info("download cache hit: %s - %s", artist, title)
-            return cp                                  # کش: دانلود دوباره لازم نیست
-    cover_f = _DPOOL.submit(find_cover, title, artist, cover_url)     # کاور موازی با جستجو/دانلود
+            return cp
+    cover_f = _DPOOL.submit(find_cover, title, artist, cover_url)
     wv = bool(_DL_VARIANT.search(title))
     urls = [yt] if yt else pick_videos(title, artist, dur, want_variant=wv)
     t_search = time.time() - t0
@@ -2152,13 +2184,13 @@ def _job(title, artist, dur, cover_url, yt):
     base = os.path.join(DL_DIR, key + "_raw")
     t1 = time.time()
     raw, err, i = None, None, 0
-    while raw is None and i < min(3, len(urls)):          # یه ویدیو خطا داد (محدودیت سنی/منطقه/حذف‌شده): نفر بعدی
+    while raw is None and i < min(3, len(urls)):
         try:
             raw = _fetch_audio(urls[i], base)
         except Exception as e:
             err = e
             log.info("download attempt %d failed (%s): %s", i + 1, urls[i][-11:], str(e)[:120])
-            if i == 0 and yt and len(urls) == 1:          # لینک آماده (ACR) کار نکرد: بگرد
+            if i == 0 and yt and len(urls) == 1:
                 urls += [u for u in pick_videos(title, artist, dur, want_variant=wv) if u != yt]
         i += 1
     if raw is None:
@@ -2170,6 +2202,10 @@ def _job(title, artist, dur, cover_url, yt):
             cover = cover_f.result(timeout=15)
         except Exception:
             cover = None
+        if not cover:                       # کاور پیدا نشد: کاور خود ویدیو (مربعی‌شده)
+            cover = _yt_thumb(urls[min(i, len(urls)) - 1] if urls else None) or _yt_thumb(urls[0] if urls else None)
+            if cover:
+                log.info("cover: using the video thumbnail")
         t_cover_wait = time.time() - t2
         t3 = time.time()
         use_m4a = DL_FORMAT == "m4a" and raw.lower().endswith((".m4a", ".mp4", ".aac"))
