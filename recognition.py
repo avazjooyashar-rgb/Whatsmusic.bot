@@ -1,5 +1,13 @@
 """
-recognition.py - v17.1 (یک فایل کامل، جای recognition.py قبلی؛ bot.py بدون تغییر کار می‌کنه)
+recognition.py - v17.2 (یک فایل کامل، جای recognition.py قبلی؛ bot.py بدون تغییر کار می‌کنه)
+
+تغییرهای v17.2 نسبت به v17.1 (هدف: جواب + mp3 تا ~۱۰ ثانیه):
+  - سقف زمان جواب: ANSWER_BY=14 ثانیه؛ بعدش بهترین کاندیدای موجود برمی‌گرده (قبلاً تا ۴۲ ثانیه صبر می‌کرد)
+  - صبرها کوتاه شد: WHISPER_WAIT=14، LYRICS_FINAL_WAIT=3، آخرین راه 6 ثانیه (حدس ترانه‌ای 3)، Shazam یک تلاش با ۶ ثانیه
+  - ترانه: هر جمله‌ی Whisper جداگانه هم (موازی با جستجوی کل متن) جستجو می‌شه: «صدای تو لرای یه بچه‌گی‌به» تنهایی آهنگ رو پیدا می‌کنه
+  - نتیجه‌ی تأییدنشده‌ی جستجو دیگه «جواب» حساب نمی‌شه (LYR_SEARCH_W=0.4 < GUESS_MIN_W): فقط حدس آخر کار
+  - جستجوی وب: Serper (نتیجه‌ی خود گوگل، پولی؛ SERPER_API_KEY) و Brave (BRAVE_API_KEY) اولویت دارن
+  - دانلود: DL_FORMAT پیش‌فرض m4a (بدون تبدیل، ~۰.۱ ثانیه به‌جای ۱۰–۱۷)؛ mp3 با DL_FORMAT=mp3
 
 تغییرهای v17.1 نسبت به v17.0 (بدون تغییر تو bot.py: خود فایل، توابع bot.py رو موقع init اصلاح می‌کنه):
   - تکه‌ی طولانی برای متن ترانه: علاوه بر ۳ تکه‌ی ۱۵ ثانیه‌ای، یه تکه‌ی پیوسته تا LONG_PIECE_SEC=60 ثانیه (فایل {sid}_L.mp3)
@@ -92,7 +100,7 @@ WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small").strip()
 WHISPER_COMPUTE = os.environ.get("WHISPER_COMPUTE", "int8").strip() or "int8"
 WHISPER_LANG = os.environ.get("WHISPER_LANG", "").strip()
 WHISPER_MAX_PIECES = int(_f("WHISPER_MAX_PIECES", 3))
-WHISPER_WAIT = _f("WHISPER_WAIT", 60)
+WHISPER_WAIT = _f("WHISPER_WAIT", 14)
 WHISPER_PRELOAD = os.environ.get("WHISPER_PRELOAD", "1") == "1"
 WHISPER_LOOSE = os.environ.get("WHISPER_LOOSE", "1") == "1"
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
@@ -100,13 +108,13 @@ GROQ_MODEL = os.environ.get("GROQ_MODEL", "whisper-large-v3").strip()
 GROQ_LANG = os.environ.get("GROQ_LANG", "fa").strip()
 GROQ_PROMPT = os.environ.get("GROQ_PROMPT", "متن ترانه‌ی فارسی و لری").strip()
 GROQ_TIMEOUT = _f("GROQ_TIMEOUT", 12)
-LYRICS_SEARCH_BUDGET = _f("LYRICS_SEARCH_BUDGET", 15)
-LYRICS_FINAL_WAIT = _f("LYRICS_FINAL_WAIT", 10)
+LYRICS_SEARCH_BUDGET = _f("LYRICS_SEARCH_BUDGET", 9)
+LYRICS_FINAL_WAIT = _f("LYRICS_FINAL_WAIT", 3)
 LYRICS_GUESS = os.environ.get("LYRICS_GUESS", "1") == "1"
 LYR_GUESS_OVERLAP = _f("LYR_GUESS_OVERLAP", 0.25)
 LYR_GUESS_HITS = int(_f("LYR_GUESS_HITS", 2))
 LYR_GUESS_W = _f("LYR_GUESS_W", 0.65)
-LYR_SEARCH_W = _f("LYR_SEARCH_W", 0.5)
+LYR_SEARCH_W = _f("LYR_SEARCH_W", 0.4)
 AUDIO_SEARCH_GUESS = os.environ.get("AUDIO_SEARCH_GUESS", "1") == "1"
 WEB_SEARCH = os.environ.get("WEB_SEARCH", "1") == "1"
 WEB_TIMEOUT = _f("WEB_TIMEOUT", 6)
@@ -116,23 +124,25 @@ WEB_WEAK_RATIO = _f("WEB_WEAK_RATIO", 0.4)
 GOOGLE_CSE_KEY = os.environ.get("GOOGLE_CSE_KEY", "").strip()
 GOOGLE_CSE_CX = os.environ.get("GOOGLE_CSE_CX", "").strip()
 BRAVE_API_KEY = os.environ.get("BRAVE_API_KEY", "").strip()
+SERPER_API_KEY = os.environ.get("SERPER_API_KEY", "").strip()   # اختیاری: serper.dev (نتیجه‌ی خود گوگل، پولی)
 LYRICS_SEARCH_GUESS = os.environ.get("LYRICS_SEARCH_GUESS", "1") == "1"
 GROQ_FALLBACK_LOCAL = os.environ.get("GROQ_FALLBACK_LOCAL", "0") == "1"
 SHAZAM_THREADS = max(1, int(_f("SHAZAM_THREADS", 3)))
 LAST_RESORT = os.environ.get("LAST_RESORT", "1") == "1"
 LAST_RESORT_PIECES = max(1, int(_f("LAST_RESORT_PIECES", 2)))
 VAR_WORKERS = max(1, int(_f("VAR_WORKERS", 2)))
-LAST_RESORT_BUDGET = _f("LAST_RESORT_BUDGET", 12)
-LAST_RESORT_BUDGET_GUESS = _f("LAST_RESORT_BUDGET_GUESS", 5)
+LAST_RESORT_BUDGET = _f("LAST_RESORT_BUDGET", 6)
+LAST_RESORT_BUDGET_GUESS = _f("LAST_RESORT_BUDGET_GUESS", 3)
 ACR_TIMEOUT = 15
-SHAZAM_TIMEOUT = _f("SHAZAM_TIMEOUT", 8)
-SHAZAM_TRIES = max(1, int(_f("SHAZAM_TRIES", 2)))
+SHAZAM_TIMEOUT = _f("SHAZAM_TIMEOUT", 6)
+SHAZAM_TRIES = max(1, int(_f("SHAZAM_TRIES", 1)))
 SHAZAM_COOLDOWN = _f("SHAZAM_COOLDOWN", 120)
 SHAZAM_VARIANT_KINDS = {k.strip() for k in os.environ.get("SHAZAM_VARIANT_KINDS", "clean,slow,fast").split(",") if k.strip()}
 FAST_W = _f("FAST_W", 0.9)
 FAST_GRACE = _f("FAST_GRACE", 2)
 SOFT_LAUNCH = _f("SOFT_LAUNCH", 4)
-LYRICS_DELAY = _f("LYRICS_DELAY", 2)
+LYRICS_DELAY = _f("LYRICS_DELAY", 1)
+ANSWER_BY = _f("ANSWER_BY", 14)        # بعد از این‌همه ثانیه بهترین کاندیدای موجود جواب داده می‌شه
 TIE_GAP = 0.1
 EARLY_W = 1.4
 EARLY_GAP = 0.4
@@ -149,6 +159,7 @@ _WPOOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="whisper")
 _VPOOL = ThreadPoolExecutor(max_workers=VAR_WORKERS, thread_name_prefix="variant")
 _GPOOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="groq")
 _WEBPOOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="web")
+_LPOOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="lines")
 _SESS = requests.Session()
 _SESS.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=12))
 _cfg = {"load": None, "local": None, "words": None, "local_excl": False}
@@ -181,7 +192,7 @@ def init(load_accounts, local_fn=None, words_fn=None):
     if words_fn and WHISPER_MODEL and WHISPER_PRELOAD:
         threading.Thread(target=_get_whisper, daemon=True, name="whisper-load").start()
     threading.Thread(target=_sh_warm, daemon=True, name="shazam-warm").start()
-    log.info("recognition v17.1: local=%s lyrics=%s whisper=%s",
+    log.info("recognition v17.2: local=%s lyrics=%s whisper=%s",
              bool(local_fn), bool(words_fn), ("groq+" if GROQ_KEY else "") + (WHISPER_MODEL or "off"))
 
 
@@ -604,7 +615,7 @@ def _whisper_pass(model, path, lang, vad, strict):
             drop["halluc"] += 1
             continue
         kept.append(t)
-    return " ".join(kept).strip(), info, drop
+    return "\n".join(kept).strip(), info, drop
 
 
 def _fa_ratio(text):
@@ -651,7 +662,7 @@ def _groq_call(path, lang, prompt):
                 if pe and pe in fold(t):
                     continue
                 kept.append(t)
-            text = " ".join(kept).strip()
+            text = "\n".join(kept).strip()
         else:
             text = (j.get("text") or "").strip()
         log.info("groq asr (lang=%s, heard=%s): %d chars", lang or "auto", j.get("language"), len(text))
@@ -834,6 +845,17 @@ def _guess_items(gs, gp, gi):
     return out
 
 
+def _text_lines(text):
+    """جمله‌های Whisper (۲ تای بلندتر، هر کدوم ≥۴ کلمه): هر جمله تنهایی هم جستجو می‌شه، چون یه جمله‌ی خوب از کل متنِ خراب بهتر پیدا می‌شه"""
+    out = []
+    for l in (text or "").splitlines():
+        ws = _clean_words(re.findall(r"\w+", fold(l)))
+        if len(ws) >= 4 and ws not in out:
+            out.append(ws)
+    out.sort(key=len, reverse=True)
+    return out[:2] if len(out) >= 2 else []
+
+
 def _lyrics_vote(paths, stop=None, partial=None):
     wf = _cfg["words"]
     if not wf or not (WHISPER_MODEL or GROQ_KEY):
@@ -865,7 +887,20 @@ def _lyrics_vote(paths, stop=None, partial=None):
             if not primary_done:
                 all_ws.extend(ws)
                 primary_done = True
+            line_f = [_LPOOL.submit(_find_by_words, lw) for lw in _text_lines(text)]
             song, n = _find_by_words(ws)
+            if (not song or song.get("loose")) and line_f:
+                for f in line_f:
+                    try:
+                        s2, n2 = f.result(timeout=max(1.0, LYRICS_SEARCH_BUDGET))
+                    except Exception:
+                        continue
+                    if s2 and not s2.get("loose") and not s2.get("unverified"):
+                        log.info("lyrics: a single line found it: %s - %s", s2.get("artist"), s2.get("title"))
+                        song, n = s2, max(n2, 6)
+                        break
+            for f in line_f:
+                f.cancel()
             if song and song.get("unverified") and not AUDIO_SEARCH_GUESS:
                 song = None
             if song and song.get("loose"):
@@ -983,6 +1018,17 @@ def _web_search_google(q, n):
             for it in (r.json().get("items") or [])]
 
 
+def _web_search_serper(q, n):
+    r = _SESS.post("https://google.serper.dev/search", timeout=WEB_TIMEOUT,
+                   headers={"X-API-KEY": SERPER_API_KEY, "Content-Type": "application/json"},
+                   json={"q": q, "num": min(n, 10), "hl": "fa"})
+    if r.status_code != 200:
+        log.info("web search (serper) HTTP %s: %s", r.status_code, r.text[:120].replace("\n", " "))
+        return None
+    return [{"title": it.get("title", ""), "snippet": it.get("snippet", ""), "url": it.get("link", "")}
+            for it in (r.json().get("organic") or [])]
+
+
 def _web_search_brave(q, n):
     r = _SESS.get("https://api.search.brave.com/res/v1/web/search", timeout=WEB_TIMEOUT, params={"q": q, "count": n},
                   headers={"X-Subscription-Token": BRAVE_API_KEY, "Accept": "application/json"})
@@ -1015,6 +1061,8 @@ def _web_search(q, n=8):
     if hit and time.time() - hit[0] < 600:
         return hit[1]
     providers = []
+    if SERPER_API_KEY:
+        providers.append(("serper", _web_search_serper))
     if GOOGLE_CSE_KEY and GOOGLE_CSE_CX:
         providers.append(("google", _web_search_google))
     if BRAVE_API_KEY:
@@ -1732,6 +1780,12 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
             cur = (items + list(partial)) if (partial and not st["lyr_taken"]) else items
             groups, second = _decide(cur, rejected)
             now = time.time()
+            if now - t0 >= ANSWER_BY:
+                if groups and groups[0]["w"] >= ANY_GUESS_W:
+                    log.info("answer deadline (%.0fs): best candidate so far: %s (w=%.2f)", ANSWER_BY,
+                             groups[0]["items"][0]["title"], groups[0]["w"])
+                    return _to_song(groups) if groups[0]["w"] >= GUESS_MIN_W else _as_guess(groups)
+                break
             if (PREFETCH and not st["pf"] and groups and groups[0]["w"] >= PREFETCH_W
                     and groups[0]["w"] - second >= 0.25
                     and any(x in groups[0]["srcs"] for x in ("local", "shazam", "acr", "hum", "lyrics"))):
@@ -1867,7 +1921,7 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
 DL_DIR = os.environ.get("DL_DIR", os.path.join(tempfile.gettempdir(), "dl"))
 BITRATE = os.environ.get("DL_BITRATE", "192")
 FRAGMENTS = int(os.environ.get("DL_FRAGMENTS", "8"))
-DL_FORMAT = os.environ.get("DL_FORMAT", "mp3").strip().lower()
+DL_FORMAT = os.environ.get("DL_FORMAT", "m4a").strip().lower()
 DL_MP3_LEVEL = int(_f("DL_MP3_LEVEL", 7))
 COOKIES = (os.environ.get("YT_COOKIES") or os.environ.get("COOKIES_FILE") or "cookies.txt").strip()
 os.makedirs(DL_DIR, exist_ok=True)
