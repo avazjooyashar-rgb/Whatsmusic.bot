@@ -32,7 +32,17 @@ def jt(lang: str, key: str) -> str:
     return JT.get(lang, JT["en"]).get(key) or JT["en"][key]
 
 
-JOIN_OK = {}  # uid -> last time membership was verified
+JOIN_OK = {}   # uid -> last time membership was verified
+PENDING = {}   # uid -> [(timestamp, Update), ...] messages blocked because user wasn't a member
+PENDING_TTL = 600   # ignore blocked messages older than 10 minutes
+PENDING_MAX = 5     # max blocked messages kept per user
+
+
+def add_pending(uid: int, update) -> None:
+    now = time.time()
+    items = [(t, u) for t, u in PENDING.get(uid, []) if now - t < PENDING_TTL]
+    items.append((now, update))
+    PENDING[uid] = items[-PENDING_MAX:]
 
 
 def channels() -> list:
@@ -98,6 +108,7 @@ async def message_gate(update, ctx):
         if is_banned(uid):
             raise ApplicationHandlerStop
         if not await join_ok(ctx.bot, uid, S.core.get_lang(uid), msg):
+            add_pending(uid, update)  # keep the message (e.g. a link) to replay after joining
             raise ApplicationHandlerStop
     except ApplicationHandlerStop:
         raise
@@ -135,6 +146,15 @@ async def on_join_check(update, ctx):
     except Exception:
         pass
     await ctx.bot.send_message(q.message.chat_id, jt(lang, "ok"))
+
+    # replay the messages the user sent before joining (fresh ones only)
+    now = time.time()
+    pending = [u for t, u in PENDING.pop(uid, []) if now - t < PENDING_TTL]
+    for pu in pending:
+        try:
+            await ctx.application.process_update(pu)
+        except Exception:
+            log.exception("re-processing pending update failed")
 
 
 # ----- admin screens -----
