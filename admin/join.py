@@ -33,16 +33,12 @@ def jt(lang: str, key: str) -> str:
 
 
 JOIN_OK = {}   # uid -> last time membership was verified
-PENDING = {}   # uid -> [(timestamp, Update), ...] messages blocked because user wasn't a member
-PENDING_TTL = 600   # ignore blocked messages older than 10 minutes
-PENDING_MAX = 5     # max blocked messages kept per user
+PENDING = {}   # uid -> (timestamp, Update): the last message blocked because user wasn't a member
+PENDING_TTL = 600   # ignore a blocked message older than 10 minutes
 
 
 def add_pending(uid: int, update) -> None:
-    now = time.time()
-    items = [(t, u) for t, u in PENDING.get(uid, []) if now - t < PENDING_TTL]
-    items.append((now, update))
-    PENDING[uid] = items[-PENDING_MAX:]
+    PENDING[uid] = (time.time(), update)  # only the last message is kept
 
 
 def channels() -> list:
@@ -147,12 +143,11 @@ async def on_join_check(update, ctx):
         pass
     await ctx.bot.send_message(q.message.chat_id, jt(lang, "ok"))
 
-    # replay the messages the user sent before joining (fresh ones only)
-    now = time.time()
-    pending = [u for t, u in PENDING.pop(uid, []) if now - t < PENDING_TTL]
-    for pu in pending:
+    # replay the last message the user sent before joining (if still fresh)
+    item = PENDING.pop(uid, None)
+    if item and time.time() - item[0] < PENDING_TTL:
         try:
-            await ctx.application.process_update(pu)
+            await ctx.application.process_update(item[1])
         except Exception:
             log.exception("re-processing pending update failed")
 
