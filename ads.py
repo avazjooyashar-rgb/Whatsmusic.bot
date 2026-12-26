@@ -11,7 +11,6 @@ from telegram.ext import (ApplicationHandlerStop, CallbackQueryHandler, CommandH
 
 log = logging.getLogger("ads")
 SLOTS = (1, 2, 3)
-COLORS = {"قرمز": "danger", "آبی": "primary", "ابی": "primary", "سبز": "success"}
 CLIP_RE = re.compile(r"https?://(?:www\.|m\.)?(?:instagram\.com|youtube\.com|youtu\.be)/", re.I)
 ADMINS = set()
 
@@ -64,8 +63,15 @@ async def on_ads_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await q.answer("⛔", show_alert=True)
         raise ApplicationHandlerStop
     _, act, s = q.data.split(":")
-    slot = int(s)
     await q.answer()
+    if act == "col":
+        await _save_button(q, ctx, s)
+        raise ApplicationHandlerStop
+    slot = int(s)
+    if act == "clr":
+        _q("UPDATE ads SET markup=NULL WHERE slot=?", (slot,))
+        await q.message.reply_text("دکمه‌ها پاک شدن.", reply_markup=_panel())
+        raise ApplicationHandlerStop
     if act == "set":
         ctx.user_data.pop("ad_btn", None)
         ctx.user_data["ad_slot"] = slot
@@ -75,10 +81,8 @@ async def on_ads_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             await q.message.reply_text("اول خود تبلیغ رو تنظیم کن.")
         else:
             ctx.user_data.pop("ad_slot", None)
-            ctx.user_data["ad_btn"] = slot
-            await q.message.reply_text(
-                "هر دکمه تو یه خط:\nمتن | لینک | رنگ\n\nمثال:\nدریافت هدیه | https://t.me/example | قرمز\n"
-                "رایگان بچرخان | https://t.me/example | آبی\n\nرنگ: قرمز، آبی، سبز (اختیاری)\nلغو: /ads")
+            ctx.user_data["ad_btn"] = {"slot": slot}
+            await q.message.reply_text("روی دکمه چی نوشته بشه؟\nلغو: /ads")
     elif act == "see":
         if not await _send(ctx.bot, q.message.chat_id, slot):
             await q.message.reply_text("این جایگاه خالیه.")
@@ -94,24 +98,52 @@ async def on_ads_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     raise ApplicationHandlerStop
 
 
+async def _save_button(q, ctx, color):
+    btn = ctx.user_data.get("ad_btn") or {}
+    if "url" not in btn:
+        return
+    ctx.user_data.pop("ad_btn")
+    slot = btn["slot"]
+    row = _q("SELECT markup FROM ads WHERE slot=?", (slot,))
+    if not row:
+        return
+    kb = json.loads(row[0][0]) if row[0][0] else {"inline_keyboard": []}
+    b = {"text": btn["text"], "url": btn["url"]}
+    if color != "none":
+        b["style"] = color
+    kb["inline_keyboard"].append([b])
+    _q("UPDATE ads SET markup=? WHERE slot=?", (json.dumps(kb, ensure_ascii=False), slot))
+    await q.edit_message_text("✅ دکمه اضافه شد. پیش‌نمایش:")
+    await _send(ctx.bot, q.message.chat.id, slot)
+    await q.message.reply_text("دکمه‌ی دیگه‌ای می‌خوای؟", reply_markup=Markup([
+        [Btn("➕ دکمه‌ی بعدی", callback_data=f"ads:btn:{slot}")],
+        [Btn("🗑 پاک کردن دکمه‌ها", callback_data=f"ads:clr:{slot}")]]))
+
+
 async def on_new_ad(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     msg = update.message
-    slot = ctx.user_data.get("ad_btn")
-    if msg and slot and msg.from_user.id in ADMINS:
-        rows = []
-        for line in (msg.text or "").splitlines():
-            parts = [x.strip() for x in line.split("|")]
-            if len(parts) < 2 or not parts[0] or not parts[1].startswith(("https://", "http://", "tg://")):
-                continue
-            color = COLORS.get(parts[2]) if len(parts) > 2 else None
-            rows.append([Btn(parts[0], url=parts[1], api_kwargs={"style": color} if color else None)])
-        if not rows:
-            await msg.reply_text("❌ فرمت درست نبود: متن | لینک | رنگ\nلغو: /ads")
+    btn = ctx.user_data.get("ad_btn")
+    if msg and btn and msg.from_user.id in ADMINS:
+        text = (msg.text or "").strip()
+        if "text" not in btn:
+            if not text:
+                await msg.reply_text("متن دکمه رو بنویس.\nلغو: /ads")
+            else:
+                btn["text"] = text[:64]
+                await msg.reply_text("حالا لینک رو بفرست.\nمثلاً @YourBot یا https://t.me/YourBot")
         else:
-            ctx.user_data.pop("ad_btn")
-            _q("UPDATE ads SET markup=? WHERE slot=?", (json.dumps(Markup(rows).to_dict()), slot))
-            await msg.reply_text("✅ دکمه‌ها ذخیره شد.")
-            await _send(ctx.bot, msg.chat_id, slot)
+            url = text
+            if url.startswith("@"):
+                url = "https://t.me/" + url[1:]
+            elif url.startswith("t.me/"):
+                url = "https://" + url
+            if not url.startswith(("https://", "http://", "tg://")) or " " in url:
+                await msg.reply_text("❌ لینک درست نیست، دوباره بفرست.\nلغو: /ads")
+            else:
+                btn["url"] = url
+                await msg.reply_text("رنگ دکمه؟", reply_markup=Markup([
+                    [Btn("🔴 قرمز", callback_data="ads:col:danger"), Btn("🔵 آبی", callback_data="ads:col:primary")],
+                    [Btn("🟢 سبز", callback_data="ads:col:success"), Btn("⚪ ساده", callback_data="ads:col:none")]]))
         raise ApplicationHandlerStop
     slot = ctx.user_data.get("ad_slot")
     if not msg or not slot or msg.from_user.id not in ADMINS:
