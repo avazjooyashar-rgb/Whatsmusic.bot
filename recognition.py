@@ -107,8 +107,8 @@ GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "whisper-large-v3").strip()
 GROQ_LANG = os.environ.get("GROQ_LANG", "fa").strip()
 GROQ_PROMPT = os.environ.get("GROQ_PROMPT", "متن ترانه‌ی فارسی و لری").strip()
-GROQ_TIMEOUT = _f("GROQ_TIMEOUT", 12)
-LYRICS_SEARCH_BUDGET = _f("LYRICS_SEARCH_BUDGET", 9)
+GROQ_TIMEOUT = _f("GROQ_TIMEOUT", 8)
+LYRICS_SEARCH_BUDGET = _f("LYRICS_SEARCH_BUDGET", 6)
 LYRICS_FINAL_WAIT = _f("LYRICS_FINAL_WAIT", 3)
 LYRICS_GUESS = os.environ.get("LYRICS_GUESS", "1") == "1"
 LYR_GUESS_OVERLAP = _f("LYR_GUESS_OVERLAP", 0.25)
@@ -117,7 +117,7 @@ LYR_GUESS_W = _f("LYR_GUESS_W", 0.65)
 LYR_SEARCH_W = _f("LYR_SEARCH_W", 0.4)
 AUDIO_SEARCH_GUESS = os.environ.get("AUDIO_SEARCH_GUESS", "1") == "1"
 WEB_SEARCH = os.environ.get("WEB_SEARCH", "1") == "1"
-WEB_TIMEOUT = _f("WEB_TIMEOUT", 6)
+WEB_TIMEOUT = _f("WEB_TIMEOUT", 4)
 WEB_STRONG_RATIO = _f("WEB_STRONG_RATIO", 0.6)
 WEB_STRONG_HITS = int(_f("WEB_STRONG_HITS", 4))
 WEB_WEAK_RATIO = _f("WEB_WEAK_RATIO", 0.4)
@@ -130,19 +130,20 @@ GROQ_FALLBACK_LOCAL = os.environ.get("GROQ_FALLBACK_LOCAL", "0") == "1"
 SHAZAM_THREADS = max(1, int(_f("SHAZAM_THREADS", 3)))
 LAST_RESORT = os.environ.get("LAST_RESORT", "1") == "1"
 LAST_RESORT_PIECES = max(1, int(_f("LAST_RESORT_PIECES", 2)))
-VAR_WORKERS = max(1, int(_f("VAR_WORKERS", 2)))
+VAR_WORKERS = max(1, int(_f("VAR_WORKERS", 4)))
 LAST_RESORT_BUDGET = _f("LAST_RESORT_BUDGET", 6)
 LAST_RESORT_BUDGET_GUESS = _f("LAST_RESORT_BUDGET_GUESS", 3)
-ACR_TIMEOUT = 15
+ACR_TIMEOUT = _f("ACR_TIMEOUT", 7)
 SHAZAM_TIMEOUT = _f("SHAZAM_TIMEOUT", 6)
 SHAZAM_TRIES = max(1, int(_f("SHAZAM_TRIES", 1)))
 SHAZAM_COOLDOWN = _f("SHAZAM_COOLDOWN", 120)
 SHAZAM_VARIANT_KINDS = {k.strip() for k in os.environ.get("SHAZAM_VARIANT_KINDS", "clean,slow,fast").split(",") if k.strip()}
 FAST_W = _f("FAST_W", 0.9)
-FAST_GRACE = _f("FAST_GRACE", 2)
-SOFT_LAUNCH = _f("SOFT_LAUNCH", 4)
+FAST_GRACE = _f("FAST_GRACE", 1)
+SOFT_LAUNCH = _f("SOFT_LAUNCH", 1.5)
 LYRICS_DELAY = _f("LYRICS_DELAY", 1)
-ANSWER_BY = _f("ANSWER_BY", 14)        # بعد از این‌همه ثانیه بهترین کاندیدای موجود جواب داده می‌شه
+ANSWER_BY = _f("ANSWER_BY_FAST", 7)
+HARD_BY = _f("HARD_BY", 14)        # بعد از این‌همه ثانیه بهترین کاندیدای موجود جواب داده می‌شه
 TIE_GAP = 0.1
 EARLY_W = 1.4
 EARLY_GAP = 0.4
@@ -155,11 +156,11 @@ LYRICS_FAST_W = _f("LYRICS_FAST_W", 0.6)
 LONG_PIECE_SEC = int(_f("LONG_PIECE_SEC", 60))   # تکه‌ی پیوسته‌ی مخصوص متن ترانه (0 = خاموش)
 
 _POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="rec")
-_WPOOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="whisper")
+_WPOOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="whisper")
 _VPOOL = ThreadPoolExecutor(max_workers=VAR_WORKERS, thread_name_prefix="variant")
 _GPOOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="groq")
 _WEBPOOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="web")
-_LPOOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="lines")
+_LPOOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lines")
 _SESS = requests.Session()
 _SESS.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=12))
 _cfg = {"load": None, "local": None, "words": None, "local_excl": False}
@@ -192,7 +193,7 @@ def init(load_accounts, local_fn=None, words_fn=None):
     if words_fn and WHISPER_MODEL and WHISPER_PRELOAD:
         threading.Thread(target=_get_whisper, daemon=True, name="whisper-load").start()
     threading.Thread(target=_sh_warm, daemon=True, name="shazam-warm").start()
-    log.info("recognition v17.2: local=%s lyrics=%s whisper=%s",
+    log.info("recognition v18: local=%s lyrics=%s whisper=%s",
              bool(local_fn), bool(words_fn), ("groq+" if GROQ_KEY else "") + (WHISPER_MODEL or "off"))
 
 
@@ -1194,7 +1195,7 @@ def _web_find(mod, words):
     rf = {i: _WEBPOOL.submit(_web_resolve, mod, c["text"]) for i, c in enumerate(uniq[:3])}
     for i, f in rf.items():
         try:
-            r = f.result(timeout=8)
+            r = f.result(timeout=3)
         except Exception:
             r = None
         if r:
@@ -1653,7 +1654,7 @@ def ask_engines(paths, rejected=(), _unused1=None, _unused2=None, extra=None):
         long_paths = [p for p in paths if _is_long(p)]
         paths = [p for p in paths if not _is_long(p)]
         res = _ask_engines(paths, set(rejected or ()), list(extra or []), stop, long_paths)
-        if res and not res.get("guess"):
+        if res:
             _prefetch(res)
         if res:
             log.info("RESULT (%.1fs): %s - %s [%s]%s", time.time() - t0, res.get("artist"), res.get("title"),
@@ -1724,7 +1725,7 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
         if not lyr.done():
             if not block:
                 return
-            end = min(deadline, t0 + WHISPER_WAIT)
+            end = min(deadline, t0 + WHISPER_WAIT, t0 + HARD_BY)
             while time.time() < end and not lyr.done():
                 wait([lyr], timeout=min(0.5, max(0.0, end - time.time())))
                 if partial and not lyr.done():
@@ -1770,7 +1771,9 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
 
     try:
         launch(0)
-        for i in range(1, len(pieces)):
+        if len(pieces) > 1:
+            launch(1)
+        for i in range(2, len(pieces)):
             get_sh(i)
         grace_until = None
         while time.time() < deadline:
@@ -1780,7 +1783,7 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
             cur = (items + list(partial)) if (partial and not st["lyr_taken"]) else items
             groups, second = _decide(cur, rejected)
             now = time.time()
-            if now - t0 >= ANSWER_BY:
+            if now - t0 >= ANSWER_BY and (now - t0 >= HARD_BY or (groups and groups[0]["w"] >= GUESS_MIN_W)):
                 if groups and groups[0]["w"] >= ANY_GUESS_W:
                     log.info("answer deadline (%.0fs): best candidate so far: %s (w=%.2f)", ANSWER_BY,
                              groups[0]["items"][0]["title"], groups[0]["w"])
@@ -1845,7 +1848,7 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
             log.info("strong melody match, no competitor: %s", groups[0]["items"][0]["title"])
             return _to_song(groups)
         start_lyrics()
-        take_lyrics(block=True)
+        take_lyrics(block=not LAST_RESORT)
         groups, second = _decide(items, rejected)
         show("final")
         if groups and groups[0]["w"] >= GUESS_MIN_W and (groups[0]["w"] - second >= TIE_GAP or not LAST_RESORT):
@@ -1862,7 +1865,7 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
             pending = set(vfuts)
             guess_only = bool(groups and set(groups[0]["srcs"]) <= {"lyrics"}
                               and not any(c["src"] in _ONLINE for c in items))
-            lr_end = min(deadline, time.time() + (LAST_RESORT_BUDGET_GUESS if guess_only else LAST_RESORT_BUDGET))
+            lr_end = min(deadline, t0 + HARD_BY, time.time() + (LAST_RESORT_BUDGET_GUESS if guess_only else LAST_RESORT_BUDGET))
             if guess_only:
                 log.info("lyrics guess and no fingerprint match (cover/edit?): short last resort (%.0fs)",
                          LAST_RESORT_BUDGET_GUESS)
@@ -1886,7 +1889,7 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
                     return _to_song(groups)
             harvest(vfuts)
             if st["lyr"] is not None and not st["lyr_taken"] and not st["lyr"].done():
-                wait([st["lyr"]], timeout=max(0.0, min(deadline - time.time(), LYRICS_FINAL_WAIT)))
+                wait([st["lyr"]], timeout=max(0.0, min(deadline - time.time(), t0 + HARD_BY - time.time(), LYRICS_FINAL_WAIT)))
             take_lyrics()
             show("last-resort")
             groups, second = _decide(items, rejected)
@@ -1918,7 +1921,7 @@ def _ask_engines(paths, rejected, items, stop, long_paths=()):
 # ======================================================================================
 # دانلود سریع mp3 با کاور
 # ======================================================================================
-DL_DIR = os.environ.get("DL_DIR", os.path.join(tempfile.gettempdir(), "dl"))
+DL_DIR = os.environ.get("DL_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "music_cache"))
 BITRATE = os.environ.get("DL_BITRATE", "192")
 FRAGMENTS = int(os.environ.get("DL_FRAGMENTS", "8"))
 DL_FORMAT = os.environ.get("DL_FORMAT", "m4a").strip().lower()
@@ -1927,6 +1930,7 @@ COOKIES = (os.environ.get("YT_COOKIES") or os.environ.get("COOKIES_FILE") or "co
 os.makedirs(DL_DIR, exist_ok=True)
 
 _DPOOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="dl")
+_CPOOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="cover")
 _CACHE = {}
 _DLOCK = threading.Lock()
 _DL_VARIANT = re.compile(r"remix|slowed|sped\s?up|reverb|nightcore|karaoke|instrumental|live|cover|acoustic|8d|"
@@ -2191,6 +2195,7 @@ def tag_mp3_with_cover(src, cover_bytes, title, artist, out, thumb=None):
 
 
 def clean_dl_cache(max_age=6 * 3600):
+    max_age = _f("DL_CACHE_DAYS", 30) * 86400
     now = time.time()
     try:
         for n in os.listdir(DL_DIR):
@@ -2220,16 +2225,24 @@ def thumb_of(path):
         return None
 
 
+def _ckey(title, artist):
+    """کلید کش: «feat» و پرانتز و فرق ی/ي مهم نیست؛ ریمیکس و اسلو جدا می‌مونن"""
+    var = ",".join(sorted(set(_DL_VARIANT.findall(fold(title)))))
+    name = re.sub(r"[\W_]+", "", fold(first_artist(artist)))
+    return f"{name}|{title_key(title)}|{var}"
+
+
 def _job(title, artist, dur, cover_url, yt):
     t0 = time.time()
-    key = hashlib.md5(f"{_norm(artist)}|{_norm(title)}".encode()).hexdigest()[:16]
+    key = hashlib.md5(_ckey(title, artist).encode()).hexdigest()[:16]
     final = os.path.join(DL_DIR, key + ".mp3")
     for cand in ((key + ".m4a", key + ".mp3") if DL_FORMAT == "m4a" else (key + ".mp3",)):
         cp = os.path.join(DL_DIR, cand)
         if os.path.exists(cp) and os.path.getsize(cp) > 50_000:
+            os.utime(cp)
             log.info("download cache hit: %s - %s", artist, title)
             return cp
-    cover_f = _DPOOL.submit(find_cover, title, artist, cover_url)
+    cover_f = _CPOOL.submit(find_cover, title, artist, cover_url)
     wv = bool(_DL_VARIANT.search(title))
     urls = [yt] if yt else pick_videos(title, artist, dur, want_variant=wv)
     t_search = time.time() - t0
@@ -2253,7 +2266,7 @@ def _job(title, artist, dur, cover_url, yt):
     t2 = time.time()
     try:
         try:
-            cover = cover_f.result(timeout=15)
+            cover = cover_f.result(timeout=2)
         except Exception:
             cover = None
         if not cover:                       # کاور پیدا نشد: کاور خود ویدیو (مربعی‌شده)
@@ -2284,7 +2297,7 @@ def _job(title, artist, dur, cover_url, yt):
 
 def start_download(title, artist, dur=None, cover_url=None, yt=None) -> Future:
     """دانلود رو تو پس‌زمینه شروع می‌کنه (اگه قبلاً شروع شده همون Future رو می‌ده)."""
-    k = (_norm(artist), _norm(title))
+    k = _ckey(title, artist)
     with _DLOCK:
         f = _CACHE.get(k)
         stale = False
